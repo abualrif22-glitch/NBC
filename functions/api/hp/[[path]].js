@@ -36,6 +36,14 @@ async function init(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS hp_students(id TEXT PRIMARY KEY, name TEXT NOT NULL, cls TEXT NOT NULL, h TEXT DEFAULT '', active INTEGER DEFAULT 1)"),
     db.prepare('CREATE INDEX IF NOT EXISTS hp_students_cls ON hp_students(cls)'),
   ]);
+  const cols = (await db.prepare('PRAGMA table_info(hp_entries)').all()).results.map(c => c.name);
+  if (!cols.includes('student_id')) {
+    await db.batch([
+      db.prepare('ALTER TABLE hp_entries ADD COLUMN student_id TEXT'),
+      db.prepare('ALTER TABLE hp_entries ADD COLUMN student_name TEXT'),
+    ]).catch(() => {});
+    await db.prepare('CREATE INDEX IF NOT EXISTS hp_entries_st ON hp_entries(student_id)').run().catch(() => {});
+  }
   await db.prepare("INSERT OR IGNORE INTO hp_settings(k,v) VALUES('secret',?)").bind(b64u(crypto.getRandomValues(new Uint8Array(32)))).run();
   SECRET = await setting(db, 'secret');
   const seeded = await setting(db, 'seeded');
@@ -126,13 +134,24 @@ export async function onRequest({ request, env, params }) {
   if (route === 'me' && method === 'GET') return json({ me: { id: me.id, name: me.name, admin: !!me.admin } });
 
   if (route === 'give' && method === 'POST') {
-    const cls = clean(body.cls, 30), h = String(body.h), p = +body.p, r = clean(body.r, 40);
-    if (!HOUSES.includes(h)) return fail('Unknown house');
+    const cls = clean(body.cls, 30), p = +body.p, r = clean(body.r, 40);
     if (!AMOUNTS.includes(p)) return fail('Unknown amount');
     if (!(await classes(db)).includes(cls)) return fail('Unknown class');
-    const e = { id: uid(), t: now, by_id: me.id, by_name: me.name, cls, h, p, r };
-    await db.prepare('INSERT INTO hp_entries(id,t,by_id,by_name,cls,h,p,r) VALUES(?,?,?,?,?,?,?,?)').bind(e.id, e.t, e.by_id, e.by_name, e.cls, e.h, e.p, e.r).run();
-    return json({ entry: e });
+    const ids = [].concat(body.students || []).map(String).slice(0, 60);
+    let list;
+    if (ids.length) {
+      const sts = (await db.prepare(`SELECT id,name,h FROM hp_students WHERE active=1 AND id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all()).results;
+      const ok = sts.filter(x => HOUSES.includes(x.h));
+      if (!ok.length) return fail('These students have no house yet. Ask the IT admin to give them one.');
+      list = ok.map(x => ({ id: uid(), t: now, by_id: me.id, by_name: me.name, cls, h: x.h, p, r, student_id: x.id, student_name: x.name }));
+    } else {
+      const h = String(body.h);
+      if (!HOUSES.includes(h)) return fail('Unknown house');
+      list = [{ id: uid(), t: now, by_id: me.id, by_name: me.name, cls, h, p, r, student_id: null, student_name: null }];
+    }
+    await db.batch(list.map(e => db.prepare('INSERT INTO hp_entries(id,t,by_id,by_name,cls,h,p,r,student_id,student_name) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .bind(e.id, e.t, e.by_id, e.by_name, e.cls, e.h, e.p, e.r, e.student_id, e.student_name)));
+    return json({ entries: list, entry: list[0] });
   }
 
   if (route === 'mine' && method === 'GET') {
@@ -233,6 +252,26 @@ export async function onRequest({ request, env, params }) {
     for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
     return json({ classesAdded: newCls.length, teachersAdded: tAdded, teachersSkipped: tSkipped, madePins,
       studentsAdded: fresh.length, studentsSkipped: sSkipped, unassigned: fresh.filter(x => !x.h).length });
+  }
+
+  if (route === 'report' && method === 'GET') {
+    const ts = await termStart(db);
+    const s = url.searchParams.get('since');
+    const since = s === 'term' ? ts : Math.max(0, +s || 0);
+    const sts = (await db.prepare('SELECT id,name,cls,h FROM hp_students WHERE active=1').all()).results;
+    const agg = (await db.prepare('SELECT student_id AS id, MAX(student_name) AS name, MAX(cls) AS cls, SUM(p) AS pts, COUNT(*) AS n, MAX(t) AS last FROM hp_entries WHERE t >= ? AND student_id IS NOT NULL GROUP BY student_id').bind(since).all()).results;
+    const why = (await db.prepare("SELECT student_id AS id, r, COUNT(*) AS n FROM hp_entries WHERE t >= ? AND student_id IS NOT NULL AND r <> '' GROUP BY student_id, r").bind(since).all()).results;
+    const byH = (await db.prepare('SELECT student_id AS id, h, SUM(p) AS pts FROM hp_entries WHERE t >= ? AND student_id IS NOT NULL GROUP BY student_id, h').bind(since).all()).results;
+    const top = {}; why.forEach(w => { if (!top[w.id] || w.n > top[w.id].n) top[w.id] = w; });
+    const forH = {}; byH.forEach(x => { (forH[x.id] = forH[x.id] || {})[x.h] = x.pts; });
+    const map = new Map(sts.map(x => [x.id, { ...x, pts: 0, n: 0, last: null, active: true }]));
+    agg.forEach(a => {
+      const row = map.get(a.id) || { id: a.id, name: a.name, cls: a.cls, h: '', active: false };
+      map.set(a.id, Object.assign(row, { pts: a.pts, n: a.n, last: a.last }));
+    });
+    const students = [...map.values()].map(x => ({ ...x, top: top[x.id] ? top[x.id].r : '', forHouses: forH[x.id] || {} }));
+    const unnamed = (await db.prepare('SELECT SUM(p) AS pts, COUNT(*) AS n FROM hp_entries WHERE t >= ? AND student_id IS NULL').bind(since).first());
+    return json({ students, unnamed: { pts: unnamed.pts || 0, n: unnamed.n || 0 }, classes: await classes(db), termStart: ts });
   }
 
   if (route === 'randomise' && method === 'POST') {

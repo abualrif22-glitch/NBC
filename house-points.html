@@ -82,6 +82,16 @@ textarea{width:100%;min-height:140px;padding:10px;font:13px/1.4 ui-monospace,mon
 details.card>summary{cursor:pointer;font-weight:800;min-height:28px}
 .counts{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}.counts span{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;background:var(--well);font-weight:700;font-size:14px}
 select.hsel{min-height:38px;font-weight:700;border-left:6px solid var(--c,var(--line))}
+
+.stus{display:flex;flex-wrap:wrap;gap:6px}
+.stu{min-height:40px;padding:0 12px;border-radius:12px;border:2px solid var(--c);background:var(--card);color:var(--ink);font:700 14px Nunito,sans-serif;cursor:pointer}
+.stu.on{background:var(--c);color:#fff}
+.btn.big{min-height:58px;font-size:18px;padding:0 24px;border-radius:16px}
+.stars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.star{border-radius:18px;padding:16px;background:var(--c);color:#fff}.star small{display:block;opacity:.9;font-weight:700}.star b{display:block;font:800 22px/1.1 'Baloo 2',sans-serif;margin:4px 0}.star .num{font-size:34px}
+.bar{display:inline-block;height:8px;border-radius:4px;background:var(--c);vertical-align:middle;margin-right:8px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+@media(max-width:600px){.stars{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.hcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.houses{grid-template-columns:repeat(2,minmax(0,1fr))}.admin{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.board .num{font-size:28px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
@@ -111,15 +121,16 @@ const ord=n=>n+(['','st','nd','rd'][n]||'th');
 let tok=null,me=null;
 try{tok=localStorage.getItem(TK);me=JSON.parse(localStorage.getItem(TK+'-me')||'null')}catch(e){}
 if(!tok)me=null;
+const RP={period:'term',cls:'',h:'',q:'',sort:'pts'};
 const IMP={file:'',data:null,warn:[],random:true,result:null,busy:false};
-const ui={cls:null,amt:1,reason:'',period:'term',pin:'',who:'',logCls:'',confirm:'',pinFor:'',busy:false,loginErr:''};
+const ui={sel:[],cls:null,amt:1,reason:'',period:'term',pin:'',who:'',logCls:'',confirm:'',pinFor:'',busy:false,loginErr:''};
 try{ui.cls=localStorage.getItem('nbc-hp-cls')}catch(e){}
 const D={pub:null,board:null,mine:[],admin:null,log:[],students:[],clsStudents:[]};
 let stCls='';try{stCls=localStorage.getItem('nbc-hp-stcls')||''}catch(e){}
 const coll=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 function byYear(list){const g=new Map();[...list].sort(coll.compare).forEach(c=>{const m=c.match(/^(.*?\d+)/);const k=m?m[1].trim():c;if(!g.has(k))g.set(k,[]);g.get(k).push(c)});return[...g]}
 const yrLabel=k=>k.replace(/^Year\s*/i,'Y');
-let state='loading',errMsg='',lastId=null,toastTimer=null,boardTimer=null;
+let state='loading',errMsg='',lastIds=[],toastTimer=null,boardTimer=null;
 
 document.getElementById('logo').innerHTML=H.map(h=>`<svg style="color:${h.c}"><use href="#gem"/></svg>`).join('');
 
@@ -131,9 +142,9 @@ async function api(path,opt={}){
   if(!r.ok){const e=new Error(d.error||('Server error '+r.status));e.status=r.status;if(r.status===401&&tok&&path!=='login'){setAuth(null,null);e.relog=true}throw e}
   return d;
 }
-const route=()=>{const r=location.hash.slice(1);return['give','board','admin','students'].includes(r)?r:'give'};
+const route=()=>{const r=location.hash.slice(1);return['give','board','admin','students','reports'].includes(r)?r:'give'};
 function weekStart(){const d=new Date();d.setHours(0,0,0,0);return d.getTime()-((d.getDay()+6)%7)*DAY}
-async function loadCls(){D.clsStudents=ui.cls&&D.pub&&D.pub.classes.includes(ui.cls)?(await api('students?cls='+encodeURIComponent(ui.cls))).students:[]}
+async function loadCls(){ui.sel=[];D.clsStudents=ui.cls&&D.pub&&D.pub.classes.includes(ui.cls)?(await api('students?cls='+encodeURIComponent(ui.cls))).students:[]}
 async function loadBoard(){D.board=await api('board?since='+(ui.period==='week'?weekStart():ui.period==='term'?'term':0))}
 
 async function load(){
@@ -141,6 +152,7 @@ async function load(){
   try{
     if(r==='board'){await loadBoard();boardTimer=setInterval(()=>{if(route()==='board'&&!document.hidden)loadBoard().then(render).catch(()=>{})},20000)}
     else if(!me){D.pub=await api('public');if(!D.pub.teachers.some(t=>t.id===ui.who))ui.who=(D.pub.teachers[0]||{}).id||''}
+    else if(r==='reports'&&me.admin){D.report=await api('report?since='+(RP.period==='week'?weekStart():RP.period==='term'?'term':0))}
     else if(r==='students'&&me.admin){const[a,st]=await Promise.all([api('admin'),api('students')]);D.admin=a;D.students=st.students;if(!a.classes.includes(stCls))stCls=a.classes[0]||''}
     else if(r==='admin'&&me.admin){const[a,l]=await Promise.all([api('admin'),api('log?cls='+encodeURIComponent(ui.logCls))]);D.admin=a;D.log=l.entries}
     else{const[p,m]=await Promise.all([api('public'),api('mine')]);D.pub=p;D.mine=m.entries;await loadCls()}
@@ -174,13 +186,20 @@ function vGive(){
   return `<h2>Give house points</h2>
   <div class="card">
   <div class="step"><span>1. Class</span>${(()=>{const pill=c=>`<button class="pill ${c===ui.cls?'on':''}" data-act="cls" data-v="${esc(c)}">${esc(c)}</button>`,g=byYear(cl),single=g.filter(x=>x[1].length===1).map(x=>x[1][0]);return g.filter(x=>x[1].length>1).map(([y,cs])=>`<div class="yr"><b>${esc(yrLabel(y))}</b>${cs.map(pill).join('')}</div>`).join('')+(single.length?`<div class="yr">${single.map(pill).join('')}</div>`:'')})()}</div>
-  <div class="step"><span>2. How many points</span><div class="pills">${[1,2,3,5,10,20].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
-  <div class="step"><span>3. Reason (optional)</span><div class="pills">${REASONS.map(r=>`<button class="pill ${r===ui.reason?'on':''}" data-act="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
-  <div class="step" style="margin:0"><span>4. Tap a house</span><div class="houses">${H.map(h=>`<button class="hb" style="--c:${h.c};--l:${h.l}" data-act="give" data-v="${h.k}" ${ok&&!ui.busy?'':'disabled'}><svg aria-hidden="true"><use href="#gem"/></svg>${h.n}<small>+${ui.amt} point${ui.amt>1?'s':''}</small></button>`).join('')}</div>
-  ${ok?'':'<p class="hint" style="margin:12px 0 0">Choose a class first.</p>'}</div></div>
-  ${ok&&D.clsStudents.length?`<details class="card" style="margin-top:16px"><summary>Who's in which house in ${esc(ui.cls)}</summary><div class="hcols">${H.map(h=>{const l=D.clsStudents.filter(x=>x.h===h.k);return`<div class="hcol" style="--c:${h.c}"><b>${h.n} (${l.length})</b><ul>${l.map(x=>`<li>${esc(x.name)}</li>`).join('')||'<li class="hint">Nobody yet</li>'}</ul></div>`}).join('')}</div></details>`:''}
+  ${(()=>{if(!ok)return'';const st=D.clsStudents,un=st.filter(x=>!x.h);
+    if(!st.length)return`<div class="step"><span>2. Who earned it?</span><p class="hint" style="margin:0">No students added to ${esc(ui.cls)} yet, so give points to a whole house below.</p></div>`;
+    const b=x=>`<button class="stu ${ui.sel.includes(x.id)?'on':''}" style="--c:${hc(x.h)}" data-act="stu" data-v="${esc(x.id)}" aria-pressed="${ui.sel.includes(x.id)}">${esc(x.name)}</button>`;
+    return`<div class="step"><span>2. Who earned it? Tap one or more students</span><div class="hcols">${H.map(h=>{const l=st.filter(x=>x.h===h.k);return`<div class="hcol" style="--c:${h.c}"><b>${h.n}</b><div class="stus">${l.map(b).join('')||'<span class="hint">Nobody yet</span>'}</div></div>`}).join('')}</div>${un.length?`<p class="hint" style="margin:8px 0 0">No house yet: ${un.map(x=>esc(x.name)).join(', ')}</p>`:''}</div>`})()}
+  <div class="step"><span>${ok&&D.clsStudents.length?'3':'2'}. How many points</span><div class="pills">${[1,2,3,5,10,20].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
+  <div class="step"><span>${ok&&D.clsStudents.length?'4':'3'}. Reason (optional)</span><div class="pills">${REASONS.map(r=>`<button class="pill ${r===ui.reason?'on':''}" data-act="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
+  ${(()=>{const sel=ok?D.clsStudents.filter(x=>ui.sel.includes(x.id)):[];
+    if(sel.length){const nm=sel.length<=3?sel.map(x=>x.name).join(', '):`${sel.slice(0,2).map(x=>x.name).join(', ')} and ${sel.length-2} more`;
+      return`<div class="step" style="margin:0"><span>5. Give the points</span><div class="row" style="margin:0"><button class="btn pri big" data-act="giveSt" ${ui.busy?'disabled':''}>Give +${ui.amt} to ${esc(nm)}</button><button class="btn" data-act="selClear">Clear</button></div><p class="hint" style="margin:8px 0 0">Each student's points go to their own house.</p></div>`}
+    const many=ok&&D.clsStudents.length;
+    return`<div class="step" style="margin:0"><span>${many?'Or give to a whole house':'4. Tap a house'}</span><div class="houses">${H.map(h=>`<button class="hb" style="--c:${h.c};--l:${h.l}" data-act="give" data-v="${h.k}" ${ok&&!ui.busy?'':'disabled'}><svg aria-hidden="true"><use href="#gem"/></svg>${h.n}<small>+${ui.amt} point${ui.amt>1?'s':''}</small></button>`).join('')}</div>
+    ${ok?'':'<p class="hint" style="margin:12px 0 0">Choose a class first.</p>'}</div>`})()}</div>
   <h3>Your recent points</h3>
-  ${D.mine.length?`<ul class="recent">${D.mine.map(e=>`<li><span class="dot" style="background:${hc(e.h)}"></span><b>+${e.p} ${esc(hn(e.h))}</b><span>${esc(e.cls)}${e.r?' · '+esc(e.r):''}</span><time>${fmt(e.t)}</time><button class="btn sm bad" data-act="undo" data-v="${esc(e.id)}">Remove</button></li>`).join('')}</ul>`:'<p class="hint">Nothing yet. Points you give will show here.</p>'}`;
+  ${D.mine.length?`<ul class="recent">${D.mine.map(e=>`<li><span class="dot" style="background:${hc(e.h)}"></span><b>+${e.p} ${esc(hn(e.h))}</b><span>${e.student_name?esc(e.student_name)+' · ':''}${esc(e.cls)}${e.r?' · '+esc(e.r):''}</span><time>${fmt(e.t)}</time><button class="btn sm bad" data-act="undo" data-v="${esc(e.id)}">Remove</button></li>`).join('')}</ul>`:'<p class="hint">Nothing yet. Points you give will show here.</p>'}`;
 }
 
 function vBoard(){
@@ -225,7 +244,7 @@ function vAdmin(){
    <div class="row"><button class="btn" data-act="ask" data-v="term">Start new term</button></div>${cf('term','Start a new term from today?','termYes')}</section>
   <section class="card wide"><div class="top" style="margin-bottom:8px"><h3 style="margin:0">Points log</h3>
    <div class="row" style="margin:0"><select id="logCls" aria-label="Filter by class"><option value="">All classes</option>${A.classes.map(c=>`<option ${c===ui.logCls?'selected':''}>${esc(c)}</option>`).join('')}</select><button class="btn" data-act="csv">Download for Excel</button></div></div>
-   <table class="stack"><thead><tr><th>When</th><th>Teacher</th><th>Class</th><th>House</th><th class="n">Points</th><th>Reason</th><th></th></tr></thead><tbody>${D.log.map(e=>`<tr><td>${fmt(e.t)}</td><td>${esc(e.by_name)}</td><td>${esc(e.cls)}</td><td><span class="dot" style="background:${hc(e.h)};display:inline-block;margin-right:6px"></span>${esc(hn(e.h))}</td><td class="n">+${e.p}</td><td>${esc(e.r)}</td><td class="n"><button class="btn sm bad" data-act="delE" data-v="${esc(e.id)}">Delete</button></td></tr>`).join('')}</tbody></table>
+   <table class="stack"><thead><tr><th>When</th><th>Teacher</th><th>Student</th><th>Class</th><th>House</th><th class="n">Points</th><th>Reason</th><th></th></tr></thead><tbody>${D.log.map(e=>`<tr><td>${fmt(e.t)}</td><td>${esc(e.by_name)}</td><td>${esc(e.student_name||'')}</td><td>${esc(e.cls)}</td><td><span class="dot" style="background:${hc(e.h)};display:inline-block;margin-right:6px"></span>${esc(hn(e.h))}</td><td class="n">+${e.p}</td><td>${esc(e.r)}</td><td class="n"><button class="btn sm bad" data-act="delE" data-v="${esc(e.id)}">Delete</button></td></tr>`).join('')}</tbody></table>
    <p class="hint" style="margin-top:10px">${D.log.length?`Showing the latest ${D.log.length}. The download includes every entry.`:'No points given yet.'}</p></section>
   </div>`;
 }
@@ -296,6 +315,29 @@ function vImport(){
   return `<section class="card wide"><h3 style="margin-top:0">Import from Excel</h3>${body}</section>`;
 }
 
+function repList(){
+  const q=RP.q.toLowerCase();
+  const l=D.report.students.filter(x=>(!RP.cls||x.cls===RP.cls)&&(!RP.h||x.h===RP.h)&&(!q||x.name.toLowerCase().includes(q)));
+  return l.sort(RP.sort==='name'?(a,b)=>coll.compare(a.name,b.name):RP.sort==='cls'?(a,b)=>coll.compare(a.cls,b.cls)||b.pts-a.pts:(a,b)=>b.pts-a.pts||coll.compare(a.name,b.name));
+}
+function vReports(){
+  const R=D.report,list=repList(),max=Math.max(1,...list.map(x=>x.pts)),tot=list.reduce((a,x)=>a+x.pts,0),earned=list.filter(x=>x.pts>0).length;
+  const per={week:'this week',term:'this term',all:'all time'}[RP.period];
+  const stars=[...list].sort((a,b)=>b.pts-a.pts).filter(x=>x.pts>0).slice(0,3);
+  const rank=x=>1+list.filter(y=>y.pts>x.pts).length;
+  return `<div class="top"><div><h2>Student points</h2><p class="hint" style="margin:0">${list.length} students · ${earned} earned points · ${tot} points ${per}</p></div>
+  <div class="pills">${[['week','This week'],['term','This term'],['all','All time']].map(([k,l])=>`<button class="pill ${RP.period===k?'on':''}" data-act="rp" data-v="${k}">${l}</button>`).join('')}</div></div>
+  ${stars.length?`<div class="stars">${stars.map((x,i)=>`<div class="star" style="--c:${hc(x.h)}"><small>${['Top','2nd','3rd'][i]} · ${esc(x.cls)}</small><b>${esc(x.name)}</b><span class="num">${x.pts}</span> points for ${esc(hn(x.h))}</div>`).join('')}</div>`:''}
+  <div class="card"><div class="filters">
+   <select id="rCls" aria-label="Class"><option value="">All classes</option>${byYear(R.classes).map(([y,cs])=>`<optgroup label="${esc(y)}">${cs.map(c=>`<option ${c===RP.cls?'selected':''}>${esc(c)}</option>`).join('')}</optgroup>`).join('')}</select>
+   <select id="rH" aria-label="House"><option value="">All houses</option>${H.map(h=>`<option value="${h.k}" ${RP.h===h.k?'selected':''}>${h.n}</option>`).join('')}</select>
+   <select id="rSort" aria-label="Sort"><option value="pts" ${RP.sort==='pts'?'selected':''}>Most points first</option><option value="name" ${RP.sort==='name'?'selected':''}>By name</option><option value="cls" ${RP.sort==='cls'?'selected':''}>By class</option></select>
+   <input id="rQ" placeholder="Search a name" value="${esc(RP.q)}" style="flex:1 1 160px">
+   <button class="btn" data-act="repCsv">Download for Excel</button></div>
+  ${list.length?`<table class="stack"><thead><tr>${RP.sort==='pts'?'<th class="n">#</th>':''}<th>Student</th><th>Class</th><th>House</th><th>Points</th><th class="n">Awards</th><th>Most for</th><th>Last award</th></tr></thead><tbody>${list.map(x=>`<tr>${RP.sort==='pts'?`<td class="n">${x.pts?rank(x):''}</td>`:''}<td><b>${esc(x.name)}</b>${x.active?'':' <span class="hint">(removed)</span>'}</td><td>${esc(x.cls)}</td><td>${x.h?`<i class="dot" style="background:${hc(x.h)};display:inline-block;margin-right:6px"></i>${esc(hn(x.h))}`:'<span class="hint">None</span>'}</td><td style="white-space:nowrap"><span class="bar" style="--c:${x.h?hc(x.h):'var(--mut)'};width:${Math.round(x.pts/max*90)}px"></span><b>${x.pts}</b></td><td class="n">${x.n}</td><td>${esc(x.top)}</td><td>${x.last?fmt(x.last):''}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">No students match.</p>'}
+  ${R.unnamed.n?`<p class="hint" style="margin-top:12px">Also ${per}: ${R.unnamed.pts} points in ${R.unnamed.n} awards were given to whole houses without a student's name.</p>`:''}</div>`;
+}
+
 function vStudents(){
   const A=D.admin,all=D.students,cls=stCls,list=all.filter(x=>x.cls===cls);
   const cnt=l=>H.map(h=>`<span><i class="dot" style="background:${h.c}"></i>${h.n} ${l.filter(x=>x.h===h.k).length}</span>`).join('');
@@ -320,14 +362,14 @@ function vStudents(){
 
 function render(){
   const r=location.hash.slice(1)||'give';
-  const tabs=[['give','Give points'],['board','Leaderboard']];if(me&&me.admin)tabs.push(['students','Students'],['admin','Admin']);
+  const tabs=[['give','Give points'],['board','Leaderboard']];if(me&&me.admin)tabs.push(['reports','Reports'],['students','Students'],['admin','Admin']);
   const cur=route();
   document.getElementById('nav').innerHTML=tabs.map(([k,l])=>`<a href="#${k}" class="${cur===k?'on':''}">${l}</a>`).join('');
   document.getElementById('who').innerHTML=me?`${esc(me.name)}<button class="btn sm" data-act="out">Sign out</button>`:'';
   const m=document.getElementById('main');
   if(state==='loading'){m.innerHTML='<p class="hint">Loading…</p>';return}
   if(state==='error'){m.innerHTML=errMsg==='setup'?vSetup():`<div class="card login"><h2>Couldn't connect</h2><p class="err" style="text-align:left">${esc(errMsg)}</p><button class="btn pri" data-act="retry">Try again</button></div>`;return}
-  m.innerHTML=cur==='board'?vBoard():!me?vLogin():(cur==='admin'&&me.admin)?vAdmin():(cur==='students'&&me.admin)?vStudents():vGive();
+  m.innerHTML=cur==='board'?vBoard():!me?vLogin():(cur==='admin'&&me.admin)?vAdmin():(cur==='students'&&me.admin)?vStudents():(cur==='reports'&&me.admin)?vReports():vGive();
   if(cur==='board')requestAnimationFrame(()=>requestAnimationFrame(()=>m.querySelectorAll('.fill').forEach(f=>f.style.height=f.dataset.h+'%')));
 }
 
@@ -358,17 +400,28 @@ document.addEventListener('click',async ev=>{
   if(a==='cls'){ui.cls=v;try{localStorage.setItem('nbc-hp-cls',v)}catch(e){}render();try{await loadCls()}catch(e){}}
   else if(a==='amt')ui.amt=+v;
   else if(a==='reason')ui.reason=ui.reason===v?'':v;
+  else if(a==='stu'){ui.sel=ui.sel.includes(v)?ui.sel.filter(x=>x!==v):[...ui.sel,v]}
+  else if(a==='selClear'){ui.sel=[]}
+  else if(a==='giveSt'){
+    if(ui.busy||!ui.sel.length)return;ui.busy=true;render();
+    try{const d=await api('give',{method:'POST',body:{cls:ui.cls,students:ui.sel,p:ui.amt,r:ui.reason}});D.mine=[...d.entries,...D.mine].slice(0,10);lastIds=d.entries.map(e=>e.id);ui.sel=[];ui.reason='';
+      toast(d.entries.length===1?`+${d.entries[0].p} to ${d.entries[0].student_name} (${hn(d.entries[0].h)})`:`+${ui.amt} each to ${d.entries.length} students`,true)}
+    catch(e){if(e.relog){ui.busy=false;return load()}toast(e.message)}
+    ui.busy=false;
+  }
   else if(a==='give'){
     if(ui.busy)return;ui.busy=true;render();
-    try{const d=await api('give',{method:'POST',body:{cls:ui.cls,h:v,p:ui.amt,r:ui.reason}});D.mine.unshift(d.entry);D.mine=D.mine.slice(0,10);lastId=d.entry.id;ui.reason='';toast(`+${d.entry.p} to ${hn(v)} from ${d.entry.cls}`,true)}
+    try{const d=await api('give',{method:'POST',body:{cls:ui.cls,h:v,p:ui.amt,r:ui.reason}});D.mine.unshift(d.entry);D.mine=D.mine.slice(0,10);lastIds=[d.entry.id];ui.reason='';toast(`+${d.entry.p} to ${hn(v)} from ${d.entry.cls}`,true)}
     catch(e){if(e.relog){ui.busy=false;return load()}toast(e.message)}
     ui.busy=false;
   }
   else if(a==='undoLast'||a==='undo'||a==='delE'){
-    const id=a==='undoLast'?lastId:v;document.getElementById('toast').innerHTML='';
-    await run(()=>api('entry/'+encodeURIComponent(id),{method:'DELETE'}),'Points removed');
-    D.mine=D.mine.filter(e=>e.id!==id);D.log=D.log.filter(e=>e.id!==id);
+    const ids=a==='undoLast'?lastIds:[v];document.getElementById('toast').innerHTML='';
+    await run(()=>Promise.all(ids.map(id=>api('entry/'+encodeURIComponent(id),{method:'DELETE'}))),'Points removed');
+    D.mine=D.mine.filter(e=>!ids.includes(e.id));D.log=D.log.filter(e=>!ids.includes(e.id));
   }
+  else if(a==='rp'){RP.period=v;return load()}
+  else if(a==='repCsv'){return run(async()=>{const X=await xlsxLib(),wb=X.utils.book_new();const rows=repList();X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['Student','Class','House','Points','Awards','Most for','Last award'],...rows.map(x=>[x.name,x.cls,x.h?hn(x.h):'',x.pts,x.n,x.top,x.last?new Date(x.last).toLocaleDateString('en-GB'):''])]),'Students');X.writeFile(wb,`student-points-${RP.period}-${new Date().toISOString().slice(0,10)}.xlsx`)},'Download started')}
   else if(a==='period'){ui.period=v;return load()}
   else if(a==='full'){const m=document.getElementById('main');try{(document.fullscreenElement?document.exitFullscreen():m.requestFullscreen()).catch(()=>{})}catch(e){}return}
   else if(a==='out'){setAuth(null,null);ui.pin='';state='loading';location.hash='give';return load()}
@@ -395,7 +448,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='csv'){
     return run(async()=>{
       const d=await api('export');const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
-      const csv='﻿'+['Date,Time,Teacher,Class,House,Points,Reason',...d.entries.map(e=>{const t=new Date(e.t);return[t.toLocaleDateString('en-GB'),t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),e.by_name,e.cls,hn(e.h),e.p,e.r].map(q).join(',')})].join('\r\n');
+      const csv='﻿'+['Date,Time,Teacher,Student,Class,House,Points,Reason',...d.entries.map(e=>{const t=new Date(e.t);return[t.toLocaleDateString('en-GB'),t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),e.by_name,e.student_name||'',e.cls,hn(e.h),e.p,e.r].map(q).join(',')})].join('\r\n');
       const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const l=document.createElement('a');l.href=url;l.download=`house-points-${new Date().toISOString().slice(0,10)}.csv`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
     },'Download started');
   }
@@ -405,6 +458,9 @@ document.addEventListener('change',ev=>{
   if(ev.target.id==='who-sel'){ui.who=ev.target.value;ui.pin='';ui.loginErr='';render()}
   if(ev.target.id==='logCls'){ui.logCls=ev.target.value;load()}
   if(ev.target.id==='impRand'){IMP.random=ev.target.checked}
+  if(ev.target.id==='rCls'){RP.cls=ev.target.value;render()}
+  if(ev.target.id==='rH'){RP.h=ev.target.value;render()}
+  if(ev.target.id==='rSort'){RP.sort=ev.target.value;render()}
   if(ev.target.id==='impFile'&&ev.target.files[0]){const f=ev.target.files[0];IMP.result=null;IMP.warn=[];
     parseFile(f).then(({out,warn})=>{IMP.file=f.name;IMP.data=out;IMP.warn=warn;if(!(out.classes.length+out.teachers.length+out.students.length)){IMP.data=null;IMP.warn=['No classes, teachers or students found in that file. Use the template so the columns are named Name, Class, House and PIN.']}render()}).catch(e=>{IMP.warn=[e.message||'Could not read that file'];render()})}
   if(ev.target.id==='stCls'){stCls=ev.target.value;ui.confirm='';try{localStorage.setItem('nbc-hp-stcls',stCls)}catch(e){}render()}
@@ -425,6 +481,7 @@ document.addEventListener('keydown',ev=>{
   if(!document.querySelector('.pad')||ev.target.matches('input,select,textarea'))return;
   if(/^\d$/.test(ev.key))keyPin(ev.key);else if(ev.key==='Backspace')keyPin('b');
 });
+document.addEventListener('input',ev=>{if(ev.target.id==='rQ'){RP.q=ev.target.value;render();const i=document.getElementById('rQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}});
 window.addEventListener('hashchange',()=>{ui.confirm='';ui.pinFor='';load()});
 render();load();
 }

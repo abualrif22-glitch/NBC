@@ -191,6 +191,50 @@ export async function onRequest({ request, env, params }) {
     return json({ ok: true });
   }
 
+  if (route === 'import' && method === 'POST') {
+    const lc = x => x.toLowerCase();
+    const have = new Set(await classes(db));
+    const stIn = [].concat(body.students || []).slice(0, 3000)
+      .map(x => ({ name: clean(x.name, 60), cls: clean(x.cls, 30), h: HOUSES.includes(x.h) ? x.h : '' }))
+      .filter(x => x.name && x.cls);
+    const clsIn = [...new Set([...[].concat(body.classes || []), ...stIn.map(x => x.cls)].map(c => clean(c, 30)).filter(Boolean))].slice(0, 300);
+    const newCls = clsIn.filter(c => !have.has(c));
+    const stmts = newCls.map(c => db.prepare('INSERT OR IGNORE INTO hp_classes(name,pos) VALUES(?,0)').bind(c));
+
+    // teachers: skip names that already exist; make a PIN when none (or a bad one) was given
+    const tNames = new Set((await db.prepare('SELECT name FROM hp_teachers WHERE active=1').all()).results.map(r => lc(r.name)));
+    const madePins = [], tSkipped = [];
+    let tAdded = 0;
+    for (const t of [].concat(body.teachers || []).slice(0, 300)) {
+      const name = clean(t.name, 40);
+      if (!name) continue;
+      if (tNames.has(lc(name))) { tSkipped.push(name); continue; }
+      tNames.add(lc(name));
+      let pin = String(t.pin || '');
+      if (!/^\d{4}$/.test(pin)) { do pin = String(Math.floor(Math.random() * 10000)).padStart(4, '0'); while (pin === '0000'); madePins.push({ name, pin }); }
+      const id = uid();
+      stmts.push(db.prepare('INSERT INTO hp_teachers(id,name,pin_hash,admin) VALUES(?,?,?,?)').bind(id, name, await pinHash(id, pin), t.admin ? 1 : 0));
+      tAdded++;
+    }
+
+    // students: skip the same name already in the same class; blank house -> balanced random if asked
+    const ex = (await db.prepare('SELECT name,cls,h FROM hp_students WHERE active=1').all()).results;
+    const seen = new Set(ex.map(r => lc(r.name) + '|' + r.cls));
+    const counts = {};
+    const cc = c => counts[c] || (counts[c] = Object.fromEntries(HOUSES.map(h => [h, 0])));
+    ex.forEach(r => { if (r.h) cc(r.cls)[r.h]++; });
+    const fresh = [];
+    let sSkipped = 0;
+    for (const x of stIn) { const k = lc(x.name) + '|' + x.cls; if (seen.has(k)) { sSkipped++; continue; } seen.add(k); fresh.push(x); }
+    fresh.forEach(x => { if (x.h) cc(x.cls)[x.h]++; });
+    shuffle(fresh.filter(x => !x.h)).forEach(x => { if (body.random) x.h = balancedHouse(cc(x.cls)); });
+    fresh.forEach(x => stmts.push(db.prepare('INSERT INTO hp_students(id,name,cls,h) VALUES(?,?,?,?)').bind(uid(), x.name, x.cls, x.h)));
+
+    for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
+    return json({ classesAdded: newCls.length, teachersAdded: tAdded, teachersSkipped: tSkipped, madePins,
+      studentsAdded: fresh.length, studentsSkipped: sSkipped, unassigned: fresh.filter(x => !x.h).length });
+  }
+
   if (route === 'randomise' && method === 'POST') {
     const cls = clean(body.cls, 30), all = !!body.all;
     const rows = (await db.prepare('SELECT id,h FROM hp_students WHERE cls=? AND active=1').bind(cls).all()).results;

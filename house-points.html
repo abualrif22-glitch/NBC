@@ -111,6 +111,7 @@ const ord=n=>n+(['','st','nd','rd'][n]||'th');
 let tok=null,me=null;
 try{tok=localStorage.getItem(TK);me=JSON.parse(localStorage.getItem(TK+'-me')||'null')}catch(e){}
 if(!tok)me=null;
+const IMP={file:'',data:null,warn:[],random:true,result:null,busy:false};
 const ui={cls:null,amt:1,reason:'',period:'term',pin:'',who:'',logCls:'',confirm:'',pinFor:'',busy:false,loginErr:''};
 try{ui.cls=localStorage.getItem('nbc-hp-cls')}catch(e){}
 const D={pub:null,board:null,mine:[],admin:null,log:[],students:[],clsStudents:[]};
@@ -208,6 +209,7 @@ function vAdmin(){
   return `<h2>Admin</h2><p class="demo">Manage teachers, classes and the points log. Only admin accounts see this tab.</p>
   ${weak.length?`<p class="card err" style="text-align:left;margin:0 0 20px">Still using the starter PIN 0000: ${weak.map(t=>esc(t.name)).join(', ')}. Use "Change PIN" below.</p>`:''}
   <div class="admin">
+  ${vImport()}
   <section class="card"><h3 style="margin-top:0">Teachers</h3>
    <table class="stack"><thead><tr><th>Name</th><th>Role</th><th></th></tr></thead><tbody>${A.teachers.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.id===me.id?(t.admin?'Admin':'Teacher'):`<button class="btn sm" data-act="togA" data-v="${esc(t.id)}" title="Click to change">${t.admin?'Admin':'Teacher'}</button>`}</td><td class="n"><button class="btn sm" data-act="pinFor" data-v="${esc(t.id)}">Change PIN</button> ${t.id===me.id?'':`<button class="btn sm bad" data-act="ask" data-v="delT:${esc(t.id)}">Remove</button>`}</td></tr>
    ${ui.pinFor===t.id?`<tr><td colspan="3"><form class="row" id="pinF" style="margin:0"><input id="pinN" placeholder="New 4-digit PIN for ${esc(t.name)}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required style="flex:1 1 180px"><button class="btn pri">Save PIN</button><button type="button" class="btn" data-act="cancel">Cancel</button></form></td></tr>`:''}
@@ -226,6 +228,72 @@ function vAdmin(){
    <table class="stack"><thead><tr><th>When</th><th>Teacher</th><th>Class</th><th>House</th><th class="n">Points</th><th>Reason</th><th></th></tr></thead><tbody>${D.log.map(e=>`<tr><td>${fmt(e.t)}</td><td>${esc(e.by_name)}</td><td>${esc(e.cls)}</td><td><span class="dot" style="background:${hc(e.h)};display:inline-block;margin-right:6px"></span>${esc(hn(e.h))}</td><td class="n">+${e.p}</td><td>${esc(e.r)}</td><td class="n"><button class="btn sm bad" data-act="delE" data-v="${esc(e.id)}">Delete</button></td></tr>`).join('')}</tbody></table>
    <p class="hint" style="margin-top:10px">${D.log.length?`Showing the latest ${D.log.length}. The download includes every entry.`:'No points given yet.'}</p></section>
   </div>`;
+}
+
+async function xlsxLib(){
+  if(window.XLSX)return window.XLSX;
+  await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=()=>rej(new Error('Could not load the Excel reader. Check the internet connection.'));document.head.appendChild(s)});
+  return window.XLSX;
+}
+const normH=v=>{const t=String(v||'').trim().toLowerCase();if(!t)return'';const m=H.find(h=>t.slice(0,2)===h.k.slice(0,2));return m?m.k:null};
+async function parseFile(file){
+  const X=await xlsxLib(),wb=X.read(await file.arrayBuffer());
+  const out={classes:[],teachers:[],students:[]},warn=[];
+  for(const sheet of wb.SheetNames){
+    if(/how|instruction|note|read ?me/i.test(sheet))continue;
+    const rows=X.utils.sheet_to_json(wb.Sheets[sheet],{header:1,defval:'',raw:false});
+    const hi=rows.findIndex(r=>r.some(c=>String(c).trim()));if(hi<0)continue;
+    const hdr=rows[hi].map(c=>String(c).trim().toLowerCase());
+    const col=(...k)=>hdr.findIndex(h=>k.some(x=>h===x||h.startsWith(x)));
+    const cN=col('name','full name','student','teacher','pupil'),cC=col('class','form','group'),cH=col('house'),cP=col('pin'),cA=col('admin','role');
+    const sn=sheet.toLowerCase();
+    const kind=(cP>=0||sn.includes('teacher')||sn.includes('staff'))?'t':(cN>=0&&cC>=0)?'s':cC>=0||sn.includes('class')?'c':null;
+    if(!kind){warn.push(`Sheet "${sheet}" skipped: couldn't find Name, Class or PIN columns`);continue}
+    rows.slice(hi+1).forEach((r,i)=>{
+      const g=c=>c>=0?String(r[c]??'').trim():'',at=`${sheet} row ${hi+i+2}`;
+      if(!r.some(c=>String(c).trim()))return;
+      if(kind==='c'){const c=g(cC)||g(cN)||String(r[0]).trim();if(c)out.classes.push(c)}
+      else if(kind==='t'){const n=g(cN);if(!n)return warn.push(`${at}: no teacher name, skipped`);let pin=g(cP).replace(/\D/g,'');if(pin&&pin.length<4)pin=pin.padStart(4,'0');if(pin&&pin.length!==4){warn.push(`${at}: PIN for ${n} isn't 4 digits, a new one will be made`);pin=''}if(pin==='0000'){warn.push(`${at}: ${n} can't use 0000, a new PIN will be made`);pin=''}out.teachers.push({name:n,pin,admin:/^(y|yes|true|1|admin)/i.test(g(cA))})}
+      else{const n=g(cN),c=g(cC);if(!n)return;if(!c)return warn.push(`${at}: ${n} has no class, skipped`);const h=normH(g(cH));if(h===null)warn.push(`${at}: house "${g(cH)}" for ${n} not recognised, left blank`);out.students.push({name:n,cls:c,h:h||''})}
+    });
+  }
+  out.classes=[...new Set([...out.classes,...out.students.map(x=>x.cls)])];
+  return{out,warn};
+}
+async function template(){
+  const X=await xlsxLib(),wb=X.utils.book_new();
+  const add=(n,rows,w)=>{const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=w.map(x=>({wch:x}));X.utils.book_append_sheet(wb,ws,n)};
+  add('Classes',[['Class']],[20]);
+  add('Teachers',[['Name','PIN','Admin']],[28,10,10]);
+  add('Students',[['Name','Class','House']],[28,16,14]);
+  add('How to fill',[['How to fill this in'],['Classes: one class per row, e.g. Year 1 N. Classes used on the Students sheet are added automatically.'],['Teachers: name, a 4-digit PIN (leave blank and one is made for you), and Admin = Yes for admins.'],['Students: name, class (must match a class name), and house: Emerald, Sapphire, Ruby or Diamond.'],['Leave House blank to let the system pick a house that keeps the class balanced.'],['Rows already in the system (same teacher name, or same student in the same class) are skipped, so it is safe to import twice.']],[110]);
+  X.writeFile(wb,'house-points-import-template.xlsx');
+}
+async function pinSheet(list){const X=await xlsxLib(),wb=X.utils.book_new();X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['Teacher','PIN'],...list.map(x=>[x.name,x.pin])]),'PINs');X.writeFile(wb,'house-points-new-PINs.xlsx')}
+
+function vImport(){
+  const d=IMP.data,r=IMP.result,cls=D.admin.classes;
+  let body='';
+  if(r){body=`<p><b>Import finished.</b> Added ${r.classesAdded} class${r.classesAdded===1?'':'es'}, ${r.teachersAdded} teacher${r.teachersAdded===1?'':'s'} and ${r.studentsAdded} student${r.studentsAdded===1?'':'s'}.</p>
+    ${r.studentsSkipped||r.teachersSkipped.length?`<p class="hint">Skipped because they were already there: ${r.studentsSkipped} student${r.studentsSkipped===1?'':'s'}${r.teachersSkipped.length?`, teachers ${r.teachersSkipped.map(esc).join(', ')}`:''}.</p>`:''}
+    ${r.unassigned?`<p class="hint">${r.unassigned} student${r.unassigned===1?' has':'s have'} no house yet. Use "Randomise unassigned" on the Students tab.</p>`:''}
+    ${r.madePins.length?`<p class="err" style="text-align:left">These PINs were made for teachers who didn't have one. Save them now: they won't be shown again.</p><table><thead><tr><th>Teacher</th><th class="n">PIN</th></tr></thead><tbody>${r.madePins.map(x=>`<tr><td>${esc(x.name)}</td><td class="n"><b>${esc(x.pin)}</b></td></tr>`).join('')}</tbody></table><div class="row"><button class="btn pri" data-act="pinXls">Download PIN list</button></div>`:''}
+    <div class="row"><button class="btn" data-act="impClear">Import another file</button></div>`}
+  else if(d){
+    const newC=d.classes.filter(c=>!cls.includes(c)),blank=d.students.filter(x=>!x.h).length;
+    const hc2=H.map(h=>`<span><i class="dot" style="background:${h.c}"></i>${h.n} ${d.students.filter(x=>x.h===h.k).length}</span>`).join('');
+    body=`<p><b>${esc(IMP.file)}</b> is ready to import. Nothing has been saved yet.</p>
+    <table><tbody><tr><td>Classes</td><td class="n">${d.classes.length}</td><td class="hint">${newC.length?`${newC.length} new: ${newC.slice(0,12).map(esc).join(', ')}${newC.length>12?'…':''}`:'all already exist'}</td></tr>
+    <tr><td>Teachers</td><td class="n">${d.teachers.length}</td><td class="hint">${d.teachers.filter(t=>t.admin).length} admin, ${d.teachers.filter(t=>!t.pin).length} without a PIN (one will be made)</td></tr>
+    <tr><td>Students</td><td class="n">${d.students.length}</td><td class="hint">${blank} with no house</td></tr></tbody></table>
+    ${d.students.length?`<div class="counts">${hc2}</div>`:''}
+    ${blank?`<label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" id="impRand" ${IMP.random?'checked':''} style="min-height:0;width:22px;height:22px"> Give the ${blank} student${blank>1?'s':''} with no house a random house (keeps each class even)</label>`:''}
+    ${IMP.warn.length?`<details style="margin-top:12px"><summary class="err" style="text-align:left;cursor:pointer">${IMP.warn.length} thing${IMP.warn.length>1?'s':''} to check</summary><ul class="hint">${IMP.warn.slice(0,40).map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>`:''}
+    <div class="row"><button class="btn pri" data-act="impGo" ${IMP.busy||!(d.classes.length+d.teachers.length+d.students.length)?'disabled':''}>${IMP.busy?'Importing…':'Import now'}</button><button class="btn" data-act="impClear">Cancel</button></div>`}
+  else body=`<p class="hint">Fill in the template (Classes, Teachers and Students sheets) and upload it. You'll see a preview before anything is saved, and it's safe to import the same file twice.</p>
+    <div class="row"><button class="btn" data-act="tpl">Download template</button><label class="btn pri" for="impFile">Choose Excel file</label><input type="file" id="impFile" accept=".xlsx,.xls,.csv" style="position:absolute;opacity:0;width:1px;height:1px"></div>
+    ${IMP.warn.length?`<p class="err" style="text-align:left">${esc(IMP.warn[0])}</p>`:''}`;
+  return `<section class="card wide"><h3 style="margin-top:0">Import from Excel</h3>${body}</section>`;
 }
 
 function vStudents(){
@@ -315,6 +383,15 @@ document.addEventListener('click',async ev=>{
   else if(a==='rand'){await run(async()=>{const d=await api('randomise',{method:'POST',body:{cls:stCls}});toast(`${d.changed} student${d.changed===1?'':'s'} given a house`)});return load()}
   else if(a==='reshuffleYes'){ui.confirm='';await run(()=>api('randomise',{method:'POST',body:{cls:stCls,all:true}}),'Class reshuffled');return load()}
   else if(a==='delSYes'){ui.confirm='';await run(()=>api('student/'+encodeURIComponent(v),{method:'DELETE'}),'Student removed');return load()}
+  else if(a==='tpl'){return run(template,'Template downloaded')}
+  else if(a==='pinXls'){return run(()=>pinSheet(IMP.result.madePins),'PIN list downloaded')}
+  else if(a==='impClear'){IMP.file='';IMP.data=null;IMP.warn=[];IMP.result=null}
+  else if(a==='impGo'){
+    if(IMP.busy)return;IMP.busy=true;render();
+    try{IMP.result=await api('import',{method:'POST',body:{...IMP.data,random:IMP.random}});IMP.data=null;IMP.warn=[];toast('Import finished')}
+    catch(e){if(e.relog){IMP.busy=false;return load()}toast(e.message)}
+    IMP.busy=false;return load();
+  }
   else if(a==='csv'){
     return run(async()=>{
       const d=await api('export');const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
@@ -327,6 +404,9 @@ document.addEventListener('click',async ev=>{
 document.addEventListener('change',ev=>{
   if(ev.target.id==='who-sel'){ui.who=ev.target.value;ui.pin='';ui.loginErr='';render()}
   if(ev.target.id==='logCls'){ui.logCls=ev.target.value;load()}
+  if(ev.target.id==='impRand'){IMP.random=ev.target.checked}
+  if(ev.target.id==='impFile'&&ev.target.files[0]){const f=ev.target.files[0];IMP.result=null;IMP.warn=[];
+    parseFile(f).then(({out,warn})=>{IMP.file=f.name;IMP.data=out;IMP.warn=warn;if(!(out.classes.length+out.teachers.length+out.students.length)){IMP.data=null;IMP.warn=['No classes, teachers or students found in that file. Use the template so the columns are named Name, Class, House and PIN.']}render()}).catch(e=>{IMP.warn=[e.message||'Could not read that file'];render()})}
   if(ev.target.id==='stCls'){stCls=ev.target.value;ui.confirm='';try{localStorage.setItem('nbc-hp-stcls',stCls)}catch(e){}render()}
   const st=ev.target.dataset.st;
   if(st){const f=ev.target.dataset.f,val=ev.target.value,x=D.students.find(y=>y.id===st);

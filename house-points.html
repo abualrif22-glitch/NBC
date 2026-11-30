@@ -76,6 +76,13 @@ textarea{width:100%;min-height:140px;padding:10px;font:13px/1.4 ui-monospace,mon
 .err{color:var(--ru);font-weight:700;min-height:24px;text-align:center;margin:10px 0 0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 10px 10px 18px;border-radius:16px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
 .toast .btn{min-height:38px;background:transparent;color:var(--bg);border-color:currentColor}
+.yr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.yr>b{width:64px;flex:none;font-size:14px;color:var(--mut)}
+.hcols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.hcol{border-radius:14px;padding:10px 12px;background:var(--well);border-top:5px solid var(--c)}.hcol b{display:block;margin-bottom:4px}.hcol ul{margin:0;padding:0;list-style:none;font-size:14px}
+details.card>summary{cursor:pointer;font-weight:800;min-height:28px}
+.counts{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}.counts span{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;background:var(--well);font-weight:700;font-size:14px}
+select.hsel{min-height:38px;font-weight:700;border-left:6px solid var(--c,var(--line))}
+@media(max-width:760px){.hcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.houses{grid-template-columns:repeat(2,minmax(0,1fr))}.admin{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.board .num{font-size:28px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:reduce){.fill,.hb{transition:none}}
@@ -106,7 +113,11 @@ try{tok=localStorage.getItem(TK);me=JSON.parse(localStorage.getItem(TK+'-me')||'
 if(!tok)me=null;
 const ui={cls:null,amt:1,reason:'',period:'term',pin:'',who:'',logCls:'',confirm:'',pinFor:'',busy:false,loginErr:''};
 try{ui.cls=localStorage.getItem('nbc-hp-cls')}catch(e){}
-const D={pub:null,board:null,mine:[],admin:null,log:[]};
+const D={pub:null,board:null,mine:[],admin:null,log:[],students:[],clsStudents:[]};
+let stCls='';try{stCls=localStorage.getItem('nbc-hp-stcls')||''}catch(e){}
+const coll=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
+function byYear(list){const g=new Map();[...list].sort(coll.compare).forEach(c=>{const m=c.match(/^(.*?\d+)/);const k=m?m[1].trim():c;if(!g.has(k))g.set(k,[]);g.get(k).push(c)});return[...g]}
+const yrLabel=k=>k.replace(/^Year\s*/i,'Y');
 let state='loading',errMsg='',lastId=null,toastTimer=null,boardTimer=null;
 
 document.getElementById('logo').innerHTML=H.map(h=>`<svg style="color:${h.c}"><use href="#gem"/></svg>`).join('');
@@ -119,8 +130,9 @@ async function api(path,opt={}){
   if(!r.ok){const e=new Error(d.error||('Server error '+r.status));e.status=r.status;if(r.status===401&&tok&&path!=='login'){setAuth(null,null);e.relog=true}throw e}
   return d;
 }
-const route=()=>{const r=location.hash.slice(1);return['give','board','admin'].includes(r)?r:'give'};
+const route=()=>{const r=location.hash.slice(1);return['give','board','admin','students'].includes(r)?r:'give'};
 function weekStart(){const d=new Date();d.setHours(0,0,0,0);return d.getTime()-((d.getDay()+6)%7)*DAY}
+async function loadCls(){D.clsStudents=ui.cls&&D.pub&&D.pub.classes.includes(ui.cls)?(await api('students?cls='+encodeURIComponent(ui.cls))).students:[]}
 async function loadBoard(){D.board=await api('board?since='+(ui.period==='week'?weekStart():ui.period==='term'?'term':0))}
 
 async function load(){
@@ -128,8 +140,9 @@ async function load(){
   try{
     if(r==='board'){await loadBoard();boardTimer=setInterval(()=>{if(route()==='board'&&!document.hidden)loadBoard().then(render).catch(()=>{})},20000)}
     else if(!me){D.pub=await api('public');if(!D.pub.teachers.some(t=>t.id===ui.who))ui.who=(D.pub.teachers[0]||{}).id||''}
+    else if(r==='students'&&me.admin){const[a,st]=await Promise.all([api('admin'),api('students')]);D.admin=a;D.students=st.students;if(!a.classes.includes(stCls))stCls=a.classes[0]||''}
     else if(r==='admin'&&me.admin){const[a,l]=await Promise.all([api('admin'),api('log?cls='+encodeURIComponent(ui.logCls))]);D.admin=a;D.log=l.entries}
-    else{const[p,m]=await Promise.all([api('public'),api('mine')]);D.pub=p;D.mine=m.entries}
+    else{const[p,m]=await Promise.all([api('public'),api('mine')]);D.pub=p;D.mine=m.entries;await loadCls()}
     state='ok';
   }catch(e){if(e.relog)return load();state='error';errMsg=e.message}
   render();
@@ -159,11 +172,12 @@ function vGive(){
   const cl=D.pub.classes,ok=ui.cls&&cl.includes(ui.cls);
   return `<h2>Give house points</h2>
   <div class="card">
-  <div class="step"><span>1. Class</span><div class="pills">${cl.map(c=>`<button class="pill ${c===ui.cls?'on':''}" data-act="cls" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+  <div class="step"><span>1. Class</span>${(()=>{const pill=c=>`<button class="pill ${c===ui.cls?'on':''}" data-act="cls" data-v="${esc(c)}">${esc(c)}</button>`,g=byYear(cl),single=g.filter(x=>x[1].length===1).map(x=>x[1][0]);return g.filter(x=>x[1].length>1).map(([y,cs])=>`<div class="yr"><b>${esc(yrLabel(y))}</b>${cs.map(pill).join('')}</div>`).join('')+(single.length?`<div class="yr">${single.map(pill).join('')}</div>`:'')})()}</div>
   <div class="step"><span>2. How many points</span><div class="pills">${[1,2,3,5,10,20].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
   <div class="step"><span>3. Reason (optional)</span><div class="pills">${REASONS.map(r=>`<button class="pill ${r===ui.reason?'on':''}" data-act="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
   <div class="step" style="margin:0"><span>4. Tap a house</span><div class="houses">${H.map(h=>`<button class="hb" style="--c:${h.c};--l:${h.l}" data-act="give" data-v="${h.k}" ${ok&&!ui.busy?'':'disabled'}><svg aria-hidden="true"><use href="#gem"/></svg>${h.n}<small>+${ui.amt} point${ui.amt>1?'s':''}</small></button>`).join('')}</div>
   ${ok?'':'<p class="hint" style="margin:12px 0 0">Choose a class first.</p>'}</div></div>
+  ${ok&&D.clsStudents.length?`<details class="card" style="margin-top:16px"><summary>Who's in which house in ${esc(ui.cls)}</summary><div class="hcols">${H.map(h=>{const l=D.clsStudents.filter(x=>x.h===h.k);return`<div class="hcol" style="--c:${h.c}"><b>${h.n} (${l.length})</b><ul>${l.map(x=>`<li>${esc(x.name)}</li>`).join('')||'<li class="hint">Nobody yet</li>'}</ul></div>`}).join('')}</div></details>`:''}
   <h3>Your recent points</h3>
   ${D.mine.length?`<ul class="recent">${D.mine.map(e=>`<li><span class="dot" style="background:${hc(e.h)}"></span><b>+${e.p} ${esc(hn(e.h))}</b><span>${esc(e.cls)}${e.r?' · '+esc(e.r):''}</span><time>${fmt(e.t)}</time><button class="btn sm bad" data-act="undo" data-v="${esc(e.id)}">Remove</button></li>`).join('')}</ul>`:'<p class="hint">Nothing yet. Points you give will show here.</p>'}`;
 }
@@ -200,9 +214,11 @@ function vAdmin(){
    ${ui.confirm==='delT:'+t.id?`<tr><td colspan="3">${cf('delT:'+t.id,`Remove ${esc(t.name)}? Their past points stay.`,'delTYes')}</td></tr>`:''}`).join('')}</tbody></table>
    <form class="row" id="addT"><input id="tN" placeholder="Teacher name" required maxlength="40" style="flex:2 1 160px"><input id="tP" placeholder="4-digit PIN" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required style="flex:1 1 110px"><button class="btn pri">Add teacher</button></form></section>
   <section class="card"><h3 style="margin-top:0">Classes</h3>
-   <div class="pills">${A.classes.map(c=>`<span class="chip">${esc(c)}<button data-act="ask" data-v="delC:${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join('')}</div>
+   ${byYear(A.classes).map(([y,cs])=>`<div class="yr">${cs.map(c=>`<span class="chip">${esc(c)}<button data-act="ask" data-v="delC:${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join('')}</div>`).join('')}
+   <p class="hint" style="margin:14px 0 0">Add a year group's classes in one go, e.g. Year 1 with sections N, B, C makes Year 1 N, Year 1 B and Year 1 C.</p>
+   <form class="row" id="addY"><select id="yN" aria-label="Year group">${['Reception','Year 1','Year 2','Year 3','Year 4','Year 5','Year 6'].map(y=>`<option>${y}</option>`).join('')}</select><input id="yS" placeholder="Sections, e.g. N, B, C" required style="flex:1 1 150px"><button class="btn pri">Add classes</button></form>
    ${ui.confirm.startsWith('delC:')?cf(ui.confirm,`Remove ${esc(ui.confirm.slice(5))}? Its past points stay in the log.`,'delCYes'):''}
-   <form class="row" id="addC"><input id="cN" placeholder="e.g. Year 3B" required maxlength="30" style="flex:1 1 160px"><button class="btn pri">Add class</button></form>
+   <form class="row" id="addC"><input id="cN" placeholder="Or one class, e.g. Year 3 B" required maxlength="30" style="flex:1 1 160px"><button class="btn pri">Add class</button></form>
    <h3>Term</h3><p class="hint">This term started ${new Date(A.termStart).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}. Starting a new term resets the "This term" scores. Old points stay in the log and in "All time".</p>
    <div class="row"><button class="btn" data-act="ask" data-v="term">Start new term</button></div>${cf('term','Start a new term from today?','termYes')}</section>
   <section class="card wide"><div class="top" style="margin-bottom:8px"><h3 style="margin:0">Points log</h3>
@@ -212,16 +228,38 @@ function vAdmin(){
   </div>`;
 }
 
+function vStudents(){
+  const A=D.admin,all=D.students,cls=stCls,list=all.filter(x=>x.cls===cls);
+  const cnt=l=>H.map(h=>`<span><i class="dot" style="background:${h.c}"></i>${h.n} ${l.filter(x=>x.h===h.k).length}</span>`).join('');
+  const un=list.filter(x=>!x.h).length;
+  const cf=(k,label,yes)=>ui.confirm===k?`<span class="row"><b>${label}</b><button class="btn badf" data-act="${yes}">Yes, do it</button><button class="btn" data-act="cancel">Cancel</button></span>`:'';
+  if(!A.classes.length)return`<h2>Students</h2><p class="hint">Add your classes in the Admin tab first.</p>`;
+  return `<h2>Students and houses</h2>
+  <p class="demo">Whole school: ${all.length} students</p><div class="counts">${cnt(all)}</div>
+  <div class="card"><div class="top" style="margin-bottom:6px"><div><label for="stCls" class="hint">Class</label><br><select id="stCls">${byYear(A.classes).map(([y,cs])=>`<optgroup label="${esc(y)}">${cs.map(c=>`<option ${c===cls?'selected':''}>${esc(c)}</option>`).join('')}</optgroup>`).join('')}</select></div>
+  <div class="row" style="margin:0"><button class="btn" data-act="rand" ${un?'':'disabled'}>Randomise unassigned${un?` (${un})`:''}</button><button class="btn" data-act="ask" data-v="reshuffle" ${list.length?'':'disabled'}>Reshuffle whole class</button></div></div>
+  ${cf('reshuffle',`Give every student in ${esc(cls)} a new random house?`,'reshuffleYes')}
+  <div class="counts">${cnt(list)}${un?`<span>Unassigned ${un}</span>`:''}</div>
+  ${list.length?`<table class="stack"><thead><tr><th>Student</th><th>House</th><th>Class</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td><b>${esc(x.name)}</b></td>
+   <td><select class="hsel" data-st="${esc(x.id)}" data-f="h" aria-label="House for ${esc(x.name)}" style="--c:${x.h?hc(x.h):'var(--line)'}"><option value="">Unassigned</option>${H.map(h=>`<option value="${h.k}" ${x.h===h.k?'selected':''}>${h.n}</option>`).join('')}</select></td>
+   <td><select data-st="${esc(x.id)}" data-f="cls" aria-label="Class for ${esc(x.name)}">${A.classes.map(c=>`<option ${c===x.cls?'selected':''}>${esc(c)}</option>`).join('')}</select></td>
+   <td class="n">${ui.confirm==='delS:'+x.id?`<button class="btn sm badf" data-act="delSYes" data-v="${esc(x.id)}">Yes, remove</button> <button class="btn sm" data-act="cancel">No</button>`:`<button class="btn sm bad" data-act="ask" data-v="delS:${esc(x.id)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>`:`<p class="hint">No students in ${esc(cls)} yet. Add them below.</p>`}</div>
+  <h3>Add students to ${esc(cls)}</h3>
+  <form class="card" id="addS"><label for="sN" class="hint">One name per line. You can paste a whole list from Excel.</label>
+   <textarea id="sN" required style="font:16px/1.5 Nunito,sans-serif;margin-top:6px" placeholder="Ali Demir&#10;Maya Hassan&#10;Deniz Aydin"></textarea>
+   <div class="row"><label for="sH" class="hint">House</label><select id="sH"><option value="random">Random (keeps houses even)</option>${H.map(h=>`<option value="${h.k}">${h.n}</option>`).join('')}<option value="">Decide later</option></select><button class="btn pri">Add students</button></div></form>`;
+}
+
 function render(){
   const r=location.hash.slice(1)||'give';
-  const tabs=[['give','Give points'],['board','Leaderboard']];if(me&&me.admin)tabs.push(['admin','Admin']);
+  const tabs=[['give','Give points'],['board','Leaderboard']];if(me&&me.admin)tabs.push(['students','Students'],['admin','Admin']);
   const cur=route();
   document.getElementById('nav').innerHTML=tabs.map(([k,l])=>`<a href="#${k}" class="${cur===k?'on':''}">${l}</a>`).join('');
   document.getElementById('who').innerHTML=me?`${esc(me.name)}<button class="btn sm" data-act="out">Sign out</button>`:'';
   const m=document.getElementById('main');
   if(state==='loading'){m.innerHTML='<p class="hint">Loading…</p>';return}
   if(state==='error'){m.innerHTML=errMsg==='setup'?vSetup():`<div class="card login"><h2>Couldn't connect</h2><p class="err" style="text-align:left">${esc(errMsg)}</p><button class="btn pri" data-act="retry">Try again</button></div>`;return}
-  m.innerHTML=cur==='board'?vBoard():!me?vLogin():(cur==='admin'&&me.admin)?vAdmin():vGive();
+  m.innerHTML=cur==='board'?vBoard():!me?vLogin():(cur==='admin'&&me.admin)?vAdmin():(cur==='students'&&me.admin)?vStudents():vGive();
   if(cur==='board')requestAnimationFrame(()=>requestAnimationFrame(()=>m.querySelectorAll('.fill').forEach(f=>f.style.height=f.dataset.h+'%')));
 }
 
@@ -249,7 +287,7 @@ document.addEventListener('click',async ev=>{
   const b=ev.target.closest('[data-act]');if(!b)return;
   const a=b.dataset.act,v=b.dataset.v;
   if(a==='key')return keyPin(v);
-  if(a==='cls'){ui.cls=v;try{localStorage.setItem('nbc-hp-cls',v)}catch(e){}}
+  if(a==='cls'){ui.cls=v;try{localStorage.setItem('nbc-hp-cls',v)}catch(e){}render();try{await loadCls()}catch(e){}}
   else if(a==='amt')ui.amt=+v;
   else if(a==='reason')ui.reason=ui.reason===v?'':v;
   else if(a==='give'){
@@ -274,6 +312,9 @@ document.addEventListener('click',async ev=>{
   else if(a==='delTYes'){const id=ui.confirm.slice(5);ui.confirm='';await run(()=>api('teacher/'+encodeURIComponent(id),{method:'DELETE'}),'Teacher removed');return load()}
   else if(a==='delCYes'){const c=ui.confirm.slice(5);ui.confirm='';await run(()=>api('class/'+encodeURIComponent(c),{method:'DELETE'}),'Class removed');return load()}
   else if(a==='termYes'){ui.confirm='';await run(()=>api('term',{method:'POST'}),'New term started');return load()}
+  else if(a==='rand'){await run(async()=>{const d=await api('randomise',{method:'POST',body:{cls:stCls}});toast(`${d.changed} student${d.changed===1?'':'s'} given a house`)});return load()}
+  else if(a==='reshuffleYes'){ui.confirm='';await run(()=>api('randomise',{method:'POST',body:{cls:stCls,all:true}}),'Class reshuffled');return load()}
+  else if(a==='delSYes'){ui.confirm='';await run(()=>api('student/'+encodeURIComponent(v),{method:'DELETE'}),'Student removed');return load()}
   else if(a==='csv'){
     return run(async()=>{
       const d=await api('export');const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
@@ -286,11 +327,17 @@ document.addEventListener('click',async ev=>{
 document.addEventListener('change',ev=>{
   if(ev.target.id==='who-sel'){ui.who=ev.target.value;ui.pin='';ui.loginErr='';render()}
   if(ev.target.id==='logCls'){ui.logCls=ev.target.value;load()}
+  if(ev.target.id==='stCls'){stCls=ev.target.value;ui.confirm='';try{localStorage.setItem('nbc-hp-stcls',stCls)}catch(e){}render()}
+  const st=ev.target.dataset.st;
+  if(st){const f=ev.target.dataset.f,val=ev.target.value,x=D.students.find(y=>y.id===st);
+    run(async()=>{await api('student/'+encodeURIComponent(st),{method:'PATCH',body:{[f]:val}});x[f]=val;toast(f==='h'?`${x.name} moved to ${val?hn(val):'Unassigned'}`:`${x.name} moved to ${val}`);render()}).then(()=>{})}
 });
 document.addEventListener('submit',async ev=>{
   ev.preventDefault();const f=ev.target.id,val=id=>document.getElementById(id).value.trim();
   if(f==='addT'){const n=val('tN'),p=val('tP');if(!n||!/^\d{4}$/.test(p))return toast('Enter a name and a 4-digit PIN');await run(()=>api('teacher',{method:'POST',body:{name:n,pin:p}}),`${n} added`)}
-  if(f==='addC'){const n=val('cN');if(!n)return;await run(()=>api('class',{method:'POST',body:{name:n}}),`${n} added`)}
+  if(f==='addC'){const n=val('cN');if(!n)return;await run(()=>api('class',{method:'POST',body:{names:[n]}}),`${n} added`)}
+  if(f==='addY'){const y=val('yN'),secs=val('yS').split(/[,\s]+/).filter(Boolean);if(!secs.length)return toast('Enter the sections, e.g. N, B, C');const names=secs.map(x=>`${y} ${x.toUpperCase()}`);await run(()=>api('class',{method:'POST',body:{names}}),`Added ${names.join(', ')}`)}
+  if(f==='addS'){const names=document.getElementById('sN').value.split(/\r?\n/).map(x=>x.replace(/\t.*$/,'').trim()).filter(Boolean);if(!names.length)return toast('Enter at least one name');await run(()=>api('students',{method:'POST',body:{cls:stCls,names,h:document.getElementById('sH').value}}),`${names.length} student${names.length>1?'s':''} added to ${stCls}`)}
   if(f==='pinF'){const p=val('pinN');if(!/^\d{4}$/.test(p))return toast('PIN must be 4 digits');const id=ui.pinFor;ui.pinFor='';await run(()=>api('teacher/'+encodeURIComponent(id),{method:'PATCH',body:{pin:p}}),'PIN changed')}
   load();
 });

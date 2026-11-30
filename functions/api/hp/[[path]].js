@@ -33,6 +33,8 @@ async function init(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS hp_entries(id TEXT PRIMARY KEY, t INTEGER NOT NULL, by_id TEXT, by_name TEXT, cls TEXT, h TEXT, p INTEGER, r TEXT)'),
     db.prepare('CREATE INDEX IF NOT EXISTS hp_entries_t ON hp_entries(t)'),
     db.prepare('CREATE TABLE IF NOT EXISTS hp_settings(k TEXT PRIMARY KEY, v TEXT)'),
+    db.prepare("CREATE TABLE IF NOT EXISTS hp_students(id TEXT PRIMARY KEY, name TEXT NOT NULL, cls TEXT NOT NULL, h TEXT DEFAULT '', active INTEGER DEFAULT 1)"),
+    db.prepare('CREATE INDEX IF NOT EXISTS hp_students_cls ON hp_students(cls)'),
   ]);
   await db.prepare("INSERT OR IGNORE INTO hp_settings(k,v) VALUES('secret',?)").bind(b64u(crypto.getRandomValues(new Uint8Array(32)))).run();
   SECRET = await setting(db, 'secret');
@@ -57,7 +59,22 @@ async function whoIs(db, req) {
   return db.prepare('SELECT id,name,admin FROM hp_teachers WHERE id=? AND active=1').bind(id).first();
 }
 
-const classes = async db => (await db.prepare('SELECT name FROM hp_classes ORDER BY pos, name').all()).results.map(r => r.name);
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const classes = async db => (await db.prepare('SELECT name FROM hp_classes').all()).results.map(r => r.name).sort(collator.compare);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// Pick the house with the fewest students in `counts`, breaking ties at random.
+function balancedHouse(counts) {
+  const min = Math.min(...HOUSES.map(h => counts[h]));
+  const h = shuffle(HOUSES.filter(x => counts[x] === min))[0];
+  counts[h]++;
+  return h;
+}
+async function classCounts(db, cls) {
+  const counts = Object.fromEntries(HOUSES.map(h => [h, 0]));
+  const rows = (await db.prepare("SELECT h, COUNT(*) AS n FROM hp_students WHERE cls=? AND active=1 AND h<>'' GROUP BY h").bind(cls).all()).results;
+  rows.forEach(r => { if (r.h in counts) counts[r.h] = r.n; });
+  return counts;
+}
 const termStart = async db => +(await setting(db, 'termStart')) || 0;
 
 export async function onRequest({ request, env, params }) {
@@ -131,8 +148,58 @@ export async function onRequest({ request, env, params }) {
     return json({ ok: true });
   }
 
+  if (route === 'students' && method === 'GET') {
+    const cls = url.searchParams.get('cls') || '';
+    if (!cls && !me.admin) return fail('Choose a class');
+    const q = cls ? db.prepare('SELECT id,name,cls,h FROM hp_students WHERE active=1 AND cls=?').bind(cls)
+                  : db.prepare('SELECT id,name,cls,h FROM hp_students WHERE active=1');
+    const students = (await q.all()).results.sort((a, b) => collator.compare(a.cls, b.cls) || collator.compare(a.name, b.name));
+    return json({ students });
+  }
+
   // ---------- admins ----------
   if (!me.admin) return fail('Admins only', 403);
+
+  if (route === 'students' && method === 'POST') {
+    const cls = clean(body.cls, 30);
+    if (!(await classes(db)).includes(cls)) return fail('Unknown class');
+    const names = [].concat(body.names || []).map(n => clean(n, 60)).filter(Boolean).slice(0, 200);
+    if (!names.length) return fail('Enter at least one name');
+    const mode = String(body.h || '');
+    if (mode && mode !== 'random' && !HOUSES.includes(mode)) return fail('Unknown house');
+    const counts = await classCounts(db, cls);
+    const list = mode === 'random' ? shuffle([...names]) : names;
+    await db.batch(list.map(n => db.prepare('INSERT INTO hp_students(id,name,cls,h) VALUES(?,?,?,?)')
+      .bind(uid(), n, cls, mode === 'random' ? balancedHouse(counts) : mode)));
+    return json({ ok: true, added: names.length });
+  }
+
+  if (route === 'student' && parts[1] && method === 'PATCH') {
+    const st = await db.prepare('SELECT * FROM hp_students WHERE id=? AND active=1').bind(parts[1]).first();
+    if (!st) return fail('Student not found', 404);
+    const h = 'h' in body ? String(body.h || '') : st.h;
+    if (h && !HOUSES.includes(h)) return fail('Unknown house');
+    const cls = 'cls' in body ? clean(body.cls, 30) : st.cls;
+    if (cls !== st.cls && !(await classes(db)).includes(cls)) return fail('Unknown class');
+    const name = 'name' in body ? clean(body.name, 60) || st.name : st.name;
+    await db.prepare('UPDATE hp_students SET h=?, cls=?, name=? WHERE id=?').bind(h, cls, name, st.id).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'student' && parts[1] && method === 'DELETE') {
+    await db.prepare('UPDATE hp_students SET active=0 WHERE id=?').bind(parts[1]).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'randomise' && method === 'POST') {
+    const cls = clean(body.cls, 30), all = !!body.all;
+    const rows = (await db.prepare('SELECT id,h FROM hp_students WHERE cls=? AND active=1').bind(cls).all()).results;
+    const todo = shuffle(rows.filter(r => all || !r.h));
+    if (!todo.length) return json({ ok: true, changed: 0 });
+    const counts = all ? Object.fromEntries(HOUSES.map(h => [h, 0])) : await classCounts(db, cls);
+    await db.batch(todo.map(r => db.prepare('UPDATE hp_students SET h=? WHERE id=?').bind(balancedHouse(counts), r.id)));
+    return json({ ok: true, changed: todo.length });
+  }
 
   if (route === 'admin' && method === 'GET') {
     const rows = (await db.prepare('SELECT id,name,admin,pin_hash FROM hp_teachers WHERE active=1 ORDER BY name').all()).results;
@@ -168,14 +235,15 @@ export async function onRequest({ request, env, params }) {
   }
 
   if (route === 'class' && method === 'POST') {
-    const name = clean(body.name, 30);
-    if (!name) return fail('Enter a class name');
-    const pos = (await db.prepare('SELECT COALESCE(MAX(pos),0)+1 AS p FROM hp_classes').first()).p;
-    await db.prepare('INSERT OR IGNORE INTO hp_classes(name,pos) VALUES(?,?)').bind(name, pos).run();
+    const names = [].concat(body.names || body.name || []).map(n => clean(n, 30)).filter(Boolean).slice(0, 50);
+    if (!names.length) return fail('Enter a class name');
+    await db.batch(names.map(n => db.prepare('INSERT OR IGNORE INTO hp_classes(name,pos) VALUES(?,0)').bind(n)));
     return json({ ok: true });
   }
 
   if (route === 'class' && parts[1] && method === 'DELETE') {
+    const n = (await db.prepare('SELECT COUNT(*) AS n FROM hp_students WHERE cls=? AND active=1').bind(decodeURIComponent(parts[1])).first()).n;
+    if (n) return fail(`This class still has ${n} student${n > 1 ? 's' : ''}. Move or remove them first.`);
     await db.prepare('DELETE FROM hp_classes WHERE name=?').bind(decodeURIComponent(parts[1])).run();
     return json({ ok: true });
   }

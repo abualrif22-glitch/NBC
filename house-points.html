@@ -160,7 +160,7 @@ function vGive(){
   return `<h2>Give house points</h2>
   <div class="card">
   <div class="step"><span>1. Class</span><div class="pills">${cl.map(c=>`<button class="pill ${c===ui.cls?'on':''}" data-act="cls" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
-  <div class="step"><span>2. How many points</span><div class="pills">${[1,2,3,5].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
+  <div class="step"><span>2. How many points</span><div class="pills">${[1,2,3,5,10,20].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
   <div class="step"><span>3. Reason (optional)</span><div class="pills">${REASONS.map(r=>`<button class="pill ${r===ui.reason?'on':''}" data-act="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
   <div class="step" style="margin:0"><span>4. Tap a house</span><div class="houses">${H.map(h=>`<button class="hb" style="--c:${h.c};--l:${h.l}" data-act="give" data-v="${h.k}" ${ok&&!ui.busy?'':'disabled'}><svg aria-hidden="true"><use href="#gem"/></svg>${h.n}<small>+${ui.amt} point${ui.amt>1?'s':''}</small></button>`).join('')}</div>
   ${ok?'':'<p class="hint" style="margin:12px 0 0">Choose a class first.</p>'}</div></div>

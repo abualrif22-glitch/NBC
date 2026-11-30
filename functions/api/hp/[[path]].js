@@ -3,7 +3,7 @@
 // Tables are created automatically on first use. First admin login: "IT Admin", PIN 0000 (change it straight away).
 
 const HOUSES = ['emerald', 'sapphire', 'ruby', 'diamond'];
-const AMOUNTS = [1, 2, 3, 5];
+const AMOUNTS = [1, 2, 3, 5, 10, 20];
 const DEFAULT_CLASSES = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5', 'Year 6'];
 const TOKEN_DAYS = 30;
 const MAX_FAILS = 5, LOCK_MS = 5 * 60 * 1000;

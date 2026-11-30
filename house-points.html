@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NBC House Points</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;700;800&display=swap">
+<style>
+/* VOICE: cheerful school tool, but calm and fast for busy teachers
+   IDEA: the house cup cabinet, four gem crystals filling with points
+   PICTURE: four tall crystal tubes in house colours, plus big tap-to-give gem buttons
+   COLOUR and TYPE: clean white ground, the four gem colours lead; Baloo 2 headings + Nunito
+   LAYOUT: sticky top bar with tabs, the working tool straight under a modest title */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7fb,#0e1120);--card:light-dark(#fff,#171b2d);--ink:light-dark(#141726,#eef0f7);--mut:light-dark(#5b6276,#a4aabd);--line:light-dark(#e2e5ee,#2a3048);--well:light-dark(#eceff5,#20253a);--sa:#1f4fd1;--ru:#d1223f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h2,h3{font-family:'Baloo 2',Nunito,sans-serif;line-height:1.05;margin:0 0 10px;text-wrap:balance}
+h2{font-size:clamp(30px,4vw,44px)}h3{font-size:22px;margin:28px 0 10px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px max(4vw,16px);background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{display:flex;gap:10px;align-items:center;font:800 22px 'Baloo 2',sans-serif}
+.brand span{display:flex;gap:2px}.brand svg{width:20px;height:18px}
+nav,.who{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.who{color:var(--mut);font-weight:700;font-size:14px}
+nav a,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:700 15px Nunito,sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap}
+nav a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.pri{background:var(--sa);color:#fff;border-color:var(--sa)}.btn.bad{color:var(--ru)}.btn.badf{background:var(--ru);color:#fff;border-color:var(--ru)}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px}
+:focus-visible{outline:3px solid var(--sa);outline-offset:2px}
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px) 90px;background:var(--bg)}
+.demo,.hint{font-size:14px;color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,2.5vw,28px)}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{min-height:44px;padding:0 16px;border-radius:999px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:700 15px Nunito,sans-serif;cursor:pointer}
+.pill.on{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.step{margin-bottom:20px}.step>span{display:block;font-weight:800;color:var(--mut);font-size:14px;margin-bottom:8px}
+.houses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.hb{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 8px 18px;border:0;border-radius:22px;background:var(--c);color:#fff;font:800 24px/1.1 'Baloo 2',sans-serif;cursor:pointer;box-shadow:0 6px 0 rgba(0,0,0,.25);transition:transform .08s,box-shadow .08s}
+.hb:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.hb[disabled]{opacity:.35;cursor:not-allowed;transform:none}
+.hb svg{width:68px;height:60px;color:var(--l)}.hb small{font:700 15px Nunito,sans-serif;opacity:.92}
+.recent{list-style:none;margin:0;padding:0}
+.recent li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.recent time{color:var(--mut);font-size:14px;margin-left:auto;white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:18px}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,2.4vw,32px);align-items:end}
+.col{text-align:center}
+.num{font:800 clamp(30px,5vw,60px)/1 'Baloo 2',sans-serif;font-variant-numeric:tabular-nums}
+.rank{font-weight:800;color:var(--mut);font-size:15px}.lead .rank{color:var(--ink)}
+.tube{height:clamp(170px,40vh,380px);border-radius:22px 22px 14px 14px;background:var(--well);position:relative;overflow:hidden;margin:10px 0 8px}
+.fill{position:absolute;left:0;right:0;bottom:0;height:0;border-radius:10px 10px 0 0;transition:height .9s cubic-bezier(.2,.8,.2,1)}
+.fill::after{content:'';position:absolute;top:10px;bottom:10px;left:16%;width:12%;background:rgba(255,255,255,.3);border-radius:8px}
+.col svg{width:clamp(40px,6vw,64px);height:auto;aspect-ratio:64/56}
+.hn{font:800 clamp(17px,2.2vw,24px) 'Baloo 2',sans-serif}
+.crown{display:inline-block;margin-left:4px}
+main:fullscreen{padding:4vh 4vw;overflow:auto}main:fullscreen .tube{height:52vh}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tfoot td{font-weight:800}
+.scroll{overflow-x:auto}
+.admin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.admin .wide{grid-column:1/-1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+input,select,textarea{min-height:44px;font:16px Nunito,sans-serif;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+textarea{width:100%;min-height:140px;padding:10px;font:13px/1.4 ui-monospace,monospace}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:4px 4px 4px 12px;border-radius:999px;background:var(--well);font-weight:700}
+.chip button{width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:var(--mut);font-size:18px;cursor:pointer}
+.login{max-width:420px;margin:0 auto}
+.login select{width:100%}
+.dots{display:flex;gap:14px;justify-content:center;margin:20px 0}
+.dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink)}.dots i.f{background:var(--ink)}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pad button{min-height:62px;font:800 26px 'Baloo 2',sans-serif;border-radius:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.err{color:var(--ru);font-weight:700;min-height:24px;text-align:center;margin:10px 0 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 10px 10px 18px;border-radius:16px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 24px)}
+.toast .btn{min-height:38px;background:transparent;color:var(--bg);border-color:currentColor}
+@media(max-width:760px){.houses{grid-template-columns:repeat(2,minmax(0,1fr))}.admin{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.board .num{font-size:28px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.fill,.hb{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="gem" viewBox="0 0 64 56"><path d="M14 2h36l14 16-32 36L0 18z" fill="currentColor"/><path d="M14 2l8 16h20l8-16z" fill="#fff" opacity=".4"/><path d="M0 18h64L32 54z" fill="#000" opacity=".14"/><path d="M22 18l10 36 10-36z" fill="#fff" opacity=".22"/></symbol></defs></svg>
+<header>
+  <div class="brand"><span id="logo"></span>NBC House Points</div>
+  <nav id="nav"></nav>
+  <div class="who" id="who"></div>
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+{
+const H=[{k:'emerald',n:'Emerald',c:'#0f9d6b',l:'#9cefcd'},{k:'sapphire',n:'Sapphire',c:'#1f4fd1',l:'#a9c0ff'},{k:'ruby',n:'Ruby',c:'#cf2140',l:'#ffa3b3'},{k:'diamond',n:'Diamond',c:'#64748b',l:'#eef3f9'}];
+const REASONS=['Kindness','Effort','Great work','Teamwork','Good manners','Homework','Helping others'];
+const TK='nbc-hp-token',DAY=864e5;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hc=k=>(H.find(h=>h.k===k)||H[0]).c,hn=k=>(H.find(h=>h.k===k)||{n:k}).n;
+const fmt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const ord=n=>n+(['','st','nd','rd'][n]||'th');
+
+let tok=null,me=null;
+try{tok=localStorage.getItem(TK);me=JSON.parse(localStorage.getItem(TK+'-me')||'null')}catch(e){}
+if(!tok)me=null;
+const ui={cls:null,amt:1,reason:'',period:'term',pin:'',who:'',logCls:'',confirm:'',pinFor:'',busy:false,loginErr:''};
+try{ui.cls=localStorage.getItem('nbc-hp-cls')}catch(e){}
+const D={pub:null,board:null,mine:[],admin:null,log:[]};
+let state='loading',errMsg='',lastId=null,toastTimer=null,boardTimer=null;
+
+document.getElementById('logo').innerHTML=H.map(h=>`<svg style="color:${h.c}"><use href="#gem"/></svg>`).join('');
+
+function setAuth(t,m){tok=t;me=m;try{if(t){localStorage.setItem(TK,t);localStorage.setItem(TK+'-me',JSON.stringify(m))}else{localStorage.removeItem(TK);localStorage.removeItem(TK+'-me')}}catch(e){}}
+async function api(path,opt={}){
+  const headers={'content-type':'application/json'};if(tok)headers.authorization='Bearer '+tok;
+  const r=await fetch('/api/hp/'+path,{method:opt.method||'GET',headers,body:opt.body?JSON.stringify(opt.body):undefined});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(d.error||('Server error '+r.status));e.status=r.status;if(r.status===401&&tok&&path!=='login'){setAuth(null,null);e.relog=true}throw e}
+  return d;
+}
+const route=()=>{const r=location.hash.slice(1);return['give','board','admin'].includes(r)?r:'give'};
+function weekStart(){const d=new Date();d.setHours(0,0,0,0);return d.getTime()-((d.getDay()+6)%7)*DAY}
+async function loadBoard(){D.board=await api('board?since='+(ui.period==='week'?weekStart():ui.period==='term'?'term':0))}
+
+async function load(){
+  const r=route();clearInterval(boardTimer);
+  try{
+    if(r==='board'){await loadBoard();boardTimer=setInterval(()=>{if(route()==='board'&&!document.hidden)loadBoard().then(render).catch(()=>{})},20000)}
+    else if(!me){D.pub=await api('public');if(!D.pub.teachers.some(t=>t.id===ui.who))ui.who=(D.pub.teachers[0]||{}).id||''}
+    else if(r==='admin'&&me.admin){const[a,l]=await Promise.all([api('admin'),api('log?cls='+encodeURIComponent(ui.logCls))]);D.admin=a;D.log=l.entries}
+    else{const[p,m]=await Promise.all([api('public'),api('mine')]);D.pub=p;D.mine=m.entries}
+    state='ok';
+  }catch(e){if(e.relog)return load();state='error';errMsg=e.message}
+  render();
+}
+
+function vSetup(){
+  return `<div class="card login" style="max-width:640px"><h2>Almost ready</h2><p>The house points page is here, but its database isn't connected yet. In Cloudflare:</p>
+  <ol><li>Go to <b>Storage &amp; Databases → D1</b> and create a database called <b>house-points</b>.</li>
+  <li>Open this Pages project → <b>Settings → Bindings → Add → D1 database</b>. Variable name <b>DB</b>, database <b>house-points</b>.</li>
+  <li>Go to <b>Deployments</b> and choose <b>Retry deployment</b> on the latest one.</li></ol>
+  <p class="hint">Then reload this page. First sign-in: IT Admin, PIN 0000. Change that PIN straight away.</p></div>`;
+}
+
+function vLogin(){
+  const ts=D.pub.teachers;
+  return `<div class="login card"><h2>Teacher sign in</h2>
+  <label for="who-sel" class="hint">Your name</label>
+  <select id="who-sel">${ts.map(t=>`<option value="${esc(t.id)}" ${t.id===ui.who?'selected':''}>${esc(t.name)}</option>`).join('')}</select>
+  <div class="dots" aria-label="PIN digits entered">${[0,1,2,3].map(i=>`<i class="${i<ui.pin.length?'f':''}"></i>`).join('')}</div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-act="key" data-v="${n}">${n}</button>`).join('')}<button data-act="key" data-v="c" aria-label="Clear">C</button><button data-act="key" data-v="0">0</button><button data-act="key" data-v="b" aria-label="Delete">⌫</button></div>
+  <p class="err">${esc(ui.loginErr)}</p>
+  <p class="hint" style="text-align:center;margin:0">Forgot your PIN? Ask the IT admin to reset it.</p></div>
+  <p class="hint" style="text-align:center;margin-top:16px">The leaderboard needs no sign-in: <a href="#board">open it here</a>.</p>`;
+}
+
+function vGive(){
+  const cl=D.pub.classes,ok=ui.cls&&cl.includes(ui.cls);
+  return `<h2>Give house points</h2>
+  <div class="card">
+  <div class="step"><span>1. Class</span><div class="pills">${cl.map(c=>`<button class="pill ${c===ui.cls?'on':''}" data-act="cls" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+  <div class="step"><span>2. How many points</span><div class="pills">${[1,2,3,5].map(n=>`<button class="pill ${n===ui.amt?'on':''}" data-act="amt" data-v="${n}">+${n}</button>`).join('')}</div></div>
+  <div class="step"><span>3. Reason (optional)</span><div class="pills">${REASONS.map(r=>`<button class="pill ${r===ui.reason?'on':''}" data-act="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>
+  <div class="step" style="margin:0"><span>4. Tap a house</span><div class="houses">${H.map(h=>`<button class="hb" style="--c:${h.c};--l:${h.l}" data-act="give" data-v="${h.k}" ${ok&&!ui.busy?'':'disabled'}><svg aria-hidden="true"><use href="#gem"/></svg>${h.n}<small>+${ui.amt} point${ui.amt>1?'s':''}</small></button>`).join('')}</div>
+  ${ok?'':'<p class="hint" style="margin:12px 0 0">Choose a class first.</p>'}</div></div>
+  <h3>Your recent points</h3>
+  ${D.mine.length?`<ul class="recent">${D.mine.map(e=>`<li><span class="dot" style="background:${hc(e.h)}"></span><b>+${e.p} ${esc(hn(e.h))}</b><span>${esc(e.cls)}${e.r?' · '+esc(e.r):''}</span><time>${fmt(e.t)}</time><button class="btn sm bad" data-act="undo" data-v="${esc(e.id)}">Remove</button></li>`).join('')}</ul>`:'<p class="hint">Nothing yet. Points you give will show here.</p>'}`;
+}
+
+function vBoard(){
+  const B=D.board,t={},n={};H.forEach(h=>t[h.k]=0);
+  let awards=0;B.rows.forEach(r=>{if(r.h in t)t[r.h]+=r.pts;awards+=r.n});
+  const vals=H.map(h=>t[h.k]),max=Math.max(1,...vals),sum=vals.reduce((a,b)=>a+b,0);
+  const rank=k=>1+H.filter(h=>t[h.k]>t[k]).length;
+  const sorted=[...H].sort((a,b)=>t[b.k]-t[a.k]),gap=t[sorted[0].k]-t[sorted[1].k];
+  const title=!sum?'No points yet this period':gap===0?'It\'s neck and neck at the top':`${sorted[0].n} lead by ${gap} point${gap>1?'s':''}`;
+  const per={week:'this week',term:'this term',all:'all time'}[ui.period];
+  const cell=(c,k)=>B.rows.filter(r=>r.cls===c&&r.h===k).reduce((s,r)=>s+r.pts,0);
+  const cls=[...B.classes,...new Set(B.rows.map(r=>r.cls).filter(c=>!B.classes.includes(c)))];
+  const rows=cls.map(c=>`<tr><td>${esc(c)}</td>${H.map(h=>`<td class="n">${cell(c,h.k)}</td>`).join('')}<td class="n"><b>${H.reduce((s,h)=>s+cell(c,h.k),0)}</b></td></tr>`).join('');
+  return `<div class="top"><div><h2>${esc(title)}</h2><p class="hint" style="margin:0">${awards} awards, ${sum} points ${per} · updates by itself</p></div>
+  <div class="pills">${[['week','This week'],['term','This term'],['all','All time']].map(([k,l])=>`<button class="pill ${ui.period===k?'on':''}" data-act="period" data-v="${k}">${l}</button>`).join('')}<button class="btn" data-act="full">Full screen</button></div></div>
+  <div class="card"><div class="board">${H.map(h=>{const r=rank(h.k),lead=r===1&&sum>0;return`<div class="col ${lead?'lead':''}"><div class="rank">${ord(r)}${lead?'<span class="crown" aria-hidden="true">👑</span>':''}</div><div class="num">${t[h.k]}</div><div class="tube"><div class="fill" data-h="${Math.round(t[h.k]/max*100)}" style="background:linear-gradient(180deg,${h.l},${h.c})"></div></div><svg style="color:${h.c}" aria-hidden="true"><use href="#gem"/></svg><div class="hn">${h.n}</div></div>`}).join('')}</div></div>
+  <h3>Points by class, ${per}</h3>
+  <div class="card scroll"><table><thead><tr><th>Class</th>${H.map(h=>`<th class="n">${h.n}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${rows}</tbody>
+  <tfoot><tr><td>Whole school</td>${vals.map(v=>`<td class="n">${v}</td>`).join('')}<td class="n">${sum}</td></tr></tfoot></table></div>`;
+}
+
+function vAdmin(){
+  const A=D.admin;
+  const cf=(k,label,yes)=>ui.confirm===k?`<span class="row"><b>${label}</b><button class="btn badf" data-act="${yes}">Yes, do it</button><button class="btn" data-act="cancel">Cancel</button></span>`:'';
+  const weak=A.teachers.filter(t=>t.defaultPin);
+  return `<h2>Admin</h2><p class="demo">Manage teachers, classes and the points log. Only admin accounts see this tab.</p>
+  ${weak.length?`<p class="card err" style="text-align:left;margin:0 0 20px">Still using the starter PIN 0000: ${weak.map(t=>esc(t.name)).join(', ')}. Use "Change PIN" below.</p>`:''}
+  <div class="admin">
+  <section class="card"><h3 style="margin-top:0">Teachers</h3>
+   <table class="stack"><thead><tr><th>Name</th><th>Role</th><th></th></tr></thead><tbody>${A.teachers.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.id===me.id?(t.admin?'Admin':'Teacher'):`<button class="btn sm" data-act="togA" data-v="${esc(t.id)}" title="Click to change">${t.admin?'Admin':'Teacher'}</button>`}</td><td class="n"><button class="btn sm" data-act="pinFor" data-v="${esc(t.id)}">Change PIN</button> ${t.id===me.id?'':`<button class="btn sm bad" data-act="ask" data-v="delT:${esc(t.id)}">Remove</button>`}</td></tr>
+   ${ui.pinFor===t.id?`<tr><td colspan="3"><form class="row" id="pinF" style="margin:0"><input id="pinN" placeholder="New 4-digit PIN for ${esc(t.name)}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required style="flex:1 1 180px"><button class="btn pri">Save PIN</button><button type="button" class="btn" data-act="cancel">Cancel</button></form></td></tr>`:''}
+   ${ui.confirm==='delT:'+t.id?`<tr><td colspan="3">${cf('delT:'+t.id,`Remove ${esc(t.name)}? Their past points stay.`,'delTYes')}</td></tr>`:''}`).join('')}</tbody></table>
+   <form class="row" id="addT"><input id="tN" placeholder="Teacher name" required maxlength="40" style="flex:2 1 160px"><input id="tP" placeholder="4-digit PIN" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required style="flex:1 1 110px"><button class="btn pri">Add teacher</button></form></section>
+  <section class="card"><h3 style="margin-top:0">Classes</h3>
+   <div class="pills">${A.classes.map(c=>`<span class="chip">${esc(c)}<button data-act="ask" data-v="delC:${esc(c)}" aria-label="Remove ${esc(c)}">×</button></span>`).join('')}</div>
+   ${ui.confirm.startsWith('delC:')?cf(ui.confirm,`Remove ${esc(ui.confirm.slice(5))}? Its past points stay in the log.`,'delCYes'):''}
+   <form class="row" id="addC"><input id="cN" placeholder="e.g. Year 3B" required maxlength="30" style="flex:1 1 160px"><button class="btn pri">Add class</button></form>
+   <h3>Term</h3><p class="hint">This term started ${new Date(A.termStart).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}. Starting a new term resets the "This term" scores. Old points stay in the log and in "All time".</p>
+   <div class="row"><button class="btn" data-act="ask" data-v="term">Start new term</button></div>${cf('term','Start a new term from today?','termYes')}</section>
+  <section class="card wide"><div class="top" style="margin-bottom:8px"><h3 style="margin:0">Points log</h3>
+   <div class="row" style="margin:0"><select id="logCls" aria-label="Filter by class"><option value="">All classes</option>${A.classes.map(c=>`<option ${c===ui.logCls?'selected':''}>${esc(c)}</option>`).join('')}</select><button class="btn" data-act="csv">Download for Excel</button></div></div>
+   <table class="stack"><thead><tr><th>When</th><th>Teacher</th><th>Class</th><th>House</th><th class="n">Points</th><th>Reason</th><th></th></tr></thead><tbody>${D.log.map(e=>`<tr><td>${fmt(e.t)}</td><td>${esc(e.by_name)}</td><td>${esc(e.cls)}</td><td><span class="dot" style="background:${hc(e.h)};display:inline-block;margin-right:6px"></span>${esc(hn(e.h))}</td><td class="n">+${e.p}</td><td>${esc(e.r)}</td><td class="n"><button class="btn sm bad" data-act="delE" data-v="${esc(e.id)}">Delete</button></td></tr>`).join('')}</tbody></table>
+   <p class="hint" style="margin-top:10px">${D.log.length?`Showing the latest ${D.log.length}. The download includes every entry.`:'No points given yet.'}</p></section>
+  </div>`;
+}
+
+function render(){
+  const r=location.hash.slice(1)||'give';
+  const tabs=[['give','Give points'],['board','Leaderboard']];if(me&&me.admin)tabs.push(['admin','Admin']);
+  const cur=route();
+  document.getElementById('nav').innerHTML=tabs.map(([k,l])=>`<a href="#${k}" class="${cur===k?'on':''}">${l}</a>`).join('');
+  document.getElementById('who').innerHTML=me?`${esc(me.name)}<button class="btn sm" data-act="out">Sign out</button>`:'';
+  const m=document.getElementById('main');
+  if(state==='loading'){m.innerHTML='<p class="hint">Loading…</p>';return}
+  if(state==='error'){m.innerHTML=errMsg==='setup'?vSetup():`<div class="card login"><h2>Couldn't connect</h2><p class="err" style="text-align:left">${esc(errMsg)}</p><button class="btn pri" data-act="retry">Try again</button></div>`;return}
+  m.innerHTML=cur==='board'?vBoard():!me?vLogin():(cur==='admin'&&me.admin)?vAdmin():vGive();
+  if(cur==='board')requestAnimationFrame(()=>requestAnimationFrame(()=>m.querySelectorAll('.fill').forEach(f=>f.style.height=f.dataset.h+'%')));
+}
+
+function toast(msg,undo){
+  const el=document.getElementById('toast');
+  el.innerHTML=`<div class="toast" role="status"><span>${esc(msg)}</span>${undo?'<button class="btn sm" data-act="undoLast">Undo</button>':''}</div>`;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.innerHTML='',5000);
+}
+async function run(fn,okMsg){try{await fn();if(okMsg)toast(okMsg)}catch(e){if(e.relog)return load();toast(e.message)}}
+
+async function keyPin(v){
+  if(ui.busy)return;
+  if(v==='c')ui.pin='';else if(v==='b')ui.pin=ui.pin.slice(0,-1);else if(ui.pin.length<4)ui.pin+=v;
+  ui.loginErr='';
+  if(ui.pin.length===4){
+    ui.busy=true;render();
+    try{const d=await api('login',{method:'POST',body:{id:ui.who,pin:ui.pin}});setAuth(d.token,d.me);ui.pin='';ui.busy=false;state='loading';render();return load()}
+    catch(e){ui.loginErr=e.message;ui.pin=''}
+    ui.busy=false;
+  }
+  render();
+}
+
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest('[data-act]');if(!b)return;
+  const a=b.dataset.act,v=b.dataset.v;
+  if(a==='key')return keyPin(v);
+  if(a==='cls'){ui.cls=v;try{localStorage.setItem('nbc-hp-cls',v)}catch(e){}}
+  else if(a==='amt')ui.amt=+v;
+  else if(a==='reason')ui.reason=ui.reason===v?'':v;
+  else if(a==='give'){
+    if(ui.busy)return;ui.busy=true;render();
+    try{const d=await api('give',{method:'POST',body:{cls:ui.cls,h:v,p:ui.amt,r:ui.reason}});D.mine.unshift(d.entry);D.mine=D.mine.slice(0,10);lastId=d.entry.id;ui.reason='';toast(`+${d.entry.p} to ${hn(v)} from ${d.entry.cls}`,true)}
+    catch(e){if(e.relog){ui.busy=false;return load()}toast(e.message)}
+    ui.busy=false;
+  }
+  else if(a==='undoLast'||a==='undo'||a==='delE'){
+    const id=a==='undoLast'?lastId:v;document.getElementById('toast').innerHTML='';
+    await run(()=>api('entry/'+encodeURIComponent(id),{method:'DELETE'}),'Points removed');
+    D.mine=D.mine.filter(e=>e.id!==id);D.log=D.log.filter(e=>e.id!==id);
+  }
+  else if(a==='period'){ui.period=v;return load()}
+  else if(a==='full'){const m=document.getElementById('main');try{(document.fullscreenElement?document.exitFullscreen():m.requestFullscreen()).catch(()=>{})}catch(e){}return}
+  else if(a==='out'){setAuth(null,null);ui.pin='';state='loading';location.hash='give';return load()}
+  else if(a==='retry'){state='loading';render();return load()}
+  else if(a==='togA'){const t=D.admin.teachers.find(x=>x.id===v);await run(()=>api('teacher/'+encodeURIComponent(v),{method:'PATCH',body:{admin:!t.admin}}));return load()}
+  else if(a==='pinFor'){ui.pinFor=v;ui.confirm=''}
+  else if(a==='ask'){ui.confirm=v;ui.pinFor=''}
+  else if(a==='cancel'){ui.confirm='';ui.pinFor=''}
+  else if(a==='delTYes'){const id=ui.confirm.slice(5);ui.confirm='';await run(()=>api('teacher/'+encodeURIComponent(id),{method:'DELETE'}),'Teacher removed');return load()}
+  else if(a==='delCYes'){const c=ui.confirm.slice(5);ui.confirm='';await run(()=>api('class/'+encodeURIComponent(c),{method:'DELETE'}),'Class removed');return load()}
+  else if(a==='termYes'){ui.confirm='';await run(()=>api('term',{method:'POST'}),'New term started');return load()}
+  else if(a==='csv'){
+    return run(async()=>{
+      const d=await api('export');const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+      const csv='﻿'+['Date,Time,Teacher,Class,House,Points,Reason',...d.entries.map(e=>{const t=new Date(e.t);return[t.toLocaleDateString('en-GB'),t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),e.by_name,e.cls,hn(e.h),e.p,e.r].map(q).join(',')})].join('\r\n');
+      const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const l=document.createElement('a');l.href=url;l.download=`house-points-${new Date().toISOString().slice(0,10)}.csv`;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+    },'Download started');
+  }
+  render();
+});
+document.addEventListener('change',ev=>{
+  if(ev.target.id==='who-sel'){ui.who=ev.target.value;ui.pin='';ui.loginErr='';render()}
+  if(ev.target.id==='logCls'){ui.logCls=ev.target.value;load()}
+});
+document.addEventListener('submit',async ev=>{
+  ev.preventDefault();const f=ev.target.id,val=id=>document.getElementById(id).value.trim();
+  if(f==='addT'){const n=val('tN'),p=val('tP');if(!n||!/^\d{4}$/.test(p))return toast('Enter a name and a 4-digit PIN');await run(()=>api('teacher',{method:'POST',body:{name:n,pin:p}}),`${n} added`)}
+  if(f==='addC'){const n=val('cN');if(!n)return;await run(()=>api('class',{method:'POST',body:{name:n}}),`${n} added`)}
+  if(f==='pinF'){const p=val('pinN');if(!/^\d{4}$/.test(p))return toast('PIN must be 4 digits');const id=ui.pinFor;ui.pinFor='';await run(()=>api('teacher/'+encodeURIComponent(id),{method:'PATCH',body:{pin:p}}),'PIN changed')}
+  load();
+});
+document.addEventListener('keydown',ev=>{
+  if(!document.querySelector('.pad')||ev.target.matches('input,select,textarea'))return;
+  if(/^\d$/.test(ev.key))keyPin(ev.key);else if(ev.key==='Backspace')keyPin('b');
+});
+window.addEventListener('hashchange',()=>{ui.confirm='';ui.pinFor='';load()});
+render();load();
+}
+</script>
+</body>
+</html>

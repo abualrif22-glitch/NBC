@@ -1,0 +1,200 @@
+// Cloudflare Pages Function: House Points API (/api/hp/...)
+// Needs a D1 database bound to this Pages project with the variable name DB.
+// Tables are created automatically on first use. First admin login: "IT Admin", PIN 0000 (change it straight away).
+
+const HOUSES = ['emerald', 'sapphire', 'ruby', 'diamond'];
+const AMOUNTS = [1, 2, 3, 5];
+const DEFAULT_CLASSES = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5', 'Year 6'];
+const TOKEN_DAYS = 30;
+const MAX_FAILS = 5, LOCK_MS = 5 * 60 * 1000;
+const enc = new TextEncoder();
+
+const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const fail = (m, s = 400) => json({ error: m }, s);
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+const clean = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const sha = async s => b64u(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+async function hmac(key, msg) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
+}
+
+let SECRET = null;
+const pinHash = (id, pin) => sha(`${SECRET}:${id}:${pin}`);
+
+async function setting(db, k) { const r = await db.prepare('SELECT v FROM hp_settings WHERE k=?').bind(k).first(); return r ? r.v : null; }
+
+async function init(db) {
+  if (SECRET) return;
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_teachers(id TEXT PRIMARY KEY, name TEXT NOT NULL, pin_hash TEXT NOT NULL, admin INTEGER DEFAULT 0, active INTEGER DEFAULT 1, fails INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_classes(name TEXT PRIMARY KEY, pos INTEGER DEFAULT 0)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_entries(id TEXT PRIMARY KEY, t INTEGER NOT NULL, by_id TEXT, by_name TEXT, cls TEXT, h TEXT, p INTEGER, r TEXT)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS hp_entries_t ON hp_entries(t)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_settings(k TEXT PRIMARY KEY, v TEXT)'),
+  ]);
+  await db.prepare("INSERT OR IGNORE INTO hp_settings(k,v) VALUES('secret',?)").bind(b64u(crypto.getRandomValues(new Uint8Array(32)))).run();
+  SECRET = await setting(db, 'secret');
+  const seeded = await setting(db, 'seeded');
+  if (!seeded) {
+    const now = Date.now();
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO hp_settings(k,v) VALUES('seeded','1')"),
+      db.prepare("INSERT OR IGNORE INTO hp_settings(k,v) VALUES('termStart',?)").bind(String(now)),
+      db.prepare('INSERT OR IGNORE INTO hp_teachers(id,name,pin_hash,admin) VALUES(?,?,?,1)').bind('admin', 'IT Admin', await pinHash('admin', '0000')),
+      ...DEFAULT_CLASSES.map((c, i) => db.prepare('INSERT OR IGNORE INTO hp_classes(name,pos) VALUES(?,?)').bind(c, i)),
+    ]);
+  }
+}
+
+async function whoIs(db, req) {
+  const m = (req.headers.get('authorization') || '').match(/^Bearer (.+)$/);
+  if (!m) return null;
+  const [id, exp, sig] = m[1].split('.');
+  if (!id || !exp || !sig || +exp < Date.now()) return null;
+  if (sig !== await hmac(SECRET, `${id}.${exp}`)) return null;
+  return db.prepare('SELECT id,name,admin FROM hp_teachers WHERE id=? AND active=1').bind(id).first();
+}
+
+const classes = async db => (await db.prepare('SELECT name FROM hp_classes ORDER BY pos, name').all()).results.map(r => r.name);
+const termStart = async db => +(await setting(db, 'termStart')) || 0;
+
+export async function onRequest({ request, env, params }) {
+  const db = env.DB;
+  if (!db) return fail('setup', 503);
+  try { await init(db); } catch (e) { return fail('Database error: ' + e.message, 500); }
+
+  const url = new URL(request.url);
+  const parts = [].concat(params.path || []);
+  const route = parts[0] || '';
+  const method = request.method;
+  const body = method === 'POST' || method === 'PATCH' ? await request.json().catch(() => ({})) : {};
+  const now = Date.now();
+
+  // ---------- public ----------
+  if (route === 'public' && method === 'GET') {
+    const teachers = (await db.prepare('SELECT id,name FROM hp_teachers WHERE active=1 ORDER BY name').all()).results;
+    return json({ classes: await classes(db), teachers, termStart: await termStart(db) });
+  }
+
+  if (route === 'board' && method === 'GET') {
+    const ts = await termStart(db);
+    const s = url.searchParams.get('since');
+    const since = s === 'term' ? ts : Math.max(0, +s || 0);
+    const rows = (await db.prepare('SELECT cls, h, SUM(p) AS pts, COUNT(*) AS n FROM hp_entries WHERE t >= ? GROUP BY cls, h').bind(since).all()).results;
+    return json({ rows, classes: await classes(db), termStart: ts, since });
+  }
+
+  if (route === 'login' && method === 'POST') {
+    const t = await db.prepare('SELECT * FROM hp_teachers WHERE id=? AND active=1').bind(clean(body.id, 40)).first();
+    if (!t) return fail('Choose your name from the list');
+    if (t.locked_until > now) return fail(`Too many wrong PINs. Try again in ${Math.ceil((t.locked_until - now) / 60000)} min`, 429);
+    if (await pinHash(t.id, String(body.pin || '')) !== t.pin_hash) {
+      const fails = t.fails + 1;
+      await db.prepare('UPDATE hp_teachers SET fails=?, locked_until=? WHERE id=?')
+        .bind(fails >= MAX_FAILS ? 0 : fails, fails >= MAX_FAILS ? now + LOCK_MS : 0, t.id).run();
+      return fail(fails >= MAX_FAILS ? 'Too many wrong PINs. Locked for 5 minutes' : 'Wrong PIN, try again', 401);
+    }
+    await db.prepare('UPDATE hp_teachers SET fails=0, locked_until=0 WHERE id=?').bind(t.id).run();
+    const exp = now + TOKEN_DAYS * 864e5;
+    const token = `${t.id}.${exp}.${await hmac(SECRET, `${t.id}.${exp}`)}`;
+    return json({ token, me: { id: t.id, name: t.name, admin: !!t.admin } });
+  }
+
+  // ---------- signed-in teachers ----------
+  const me = await whoIs(db, request);
+  if (!me) return fail('Please sign in again', 401);
+
+  if (route === 'me' && method === 'GET') return json({ me: { id: me.id, name: me.name, admin: !!me.admin } });
+
+  if (route === 'give' && method === 'POST') {
+    const cls = clean(body.cls, 30), h = String(body.h), p = +body.p, r = clean(body.r, 40);
+    if (!HOUSES.includes(h)) return fail('Unknown house');
+    if (!AMOUNTS.includes(p)) return fail('Unknown amount');
+    if (!(await classes(db)).includes(cls)) return fail('Unknown class');
+    const e = { id: uid(), t: now, by_id: me.id, by_name: me.name, cls, h, p, r };
+    await db.prepare('INSERT INTO hp_entries(id,t,by_id,by_name,cls,h,p,r) VALUES(?,?,?,?,?,?,?,?)').bind(e.id, e.t, e.by_id, e.by_name, e.cls, e.h, e.p, e.r).run();
+    return json({ entry: e });
+  }
+
+  if (route === 'mine' && method === 'GET') {
+    const entries = (await db.prepare('SELECT * FROM hp_entries WHERE by_id=? ORDER BY t DESC LIMIT 10').bind(me.id).all()).results;
+    return json({ entries });
+  }
+
+  if (route === 'entry' && method === 'DELETE' && parts[1]) {
+    const e = await db.prepare('SELECT by_id FROM hp_entries WHERE id=?').bind(parts[1]).first();
+    if (!e) return json({ ok: true });
+    if (e.by_id !== me.id && !me.admin) return fail('You can only remove your own points', 403);
+    await db.prepare('DELETE FROM hp_entries WHERE id=?').bind(parts[1]).run();
+    return json({ ok: true });
+  }
+
+  // ---------- admins ----------
+  if (!me.admin) return fail('Admins only', 403);
+
+  if (route === 'admin' && method === 'GET') {
+    const rows = (await db.prepare('SELECT id,name,admin,pin_hash FROM hp_teachers WHERE active=1 ORDER BY name').all()).results;
+    const teachers = await Promise.all(rows.map(async t => ({ id: t.id, name: t.name, admin: !!t.admin, defaultPin: t.pin_hash === await pinHash(t.id, '0000') })));
+    return json({ teachers, classes: await classes(db), termStart: await termStart(db) });
+  }
+
+  if (route === 'teacher' && method === 'POST') {
+    const name = clean(body.name, 40), pin = String(body.pin || '');
+    if (!name || !/^\d{4}$/.test(pin)) return fail('Enter a name and a 4-digit PIN');
+    const id = uid();
+    await db.prepare('INSERT INTO hp_teachers(id,name,pin_hash,admin) VALUES(?,?,?,0)').bind(id, name, await pinHash(id, pin)).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'teacher' && parts[1] && method === 'PATCH') {
+    const id = parts[1];
+    if ('admin' in body) {
+      if (id === me.id) return fail('You cannot change your own role');
+      await db.prepare('UPDATE hp_teachers SET admin=? WHERE id=?').bind(body.admin ? 1 : 0, id).run();
+    }
+    if ('pin' in body) {
+      if (!/^\d{4}$/.test(String(body.pin))) return fail('PIN must be 4 digits');
+      await db.prepare('UPDATE hp_teachers SET pin_hash=?, fails=0, locked_until=0 WHERE id=?').bind(await pinHash(id, String(body.pin)), id).run();
+    }
+    return json({ ok: true });
+  }
+
+  if (route === 'teacher' && parts[1] && method === 'DELETE') {
+    if (parts[1] === me.id) return fail('You cannot remove yourself');
+    await db.prepare('UPDATE hp_teachers SET active=0 WHERE id=?').bind(parts[1]).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'class' && method === 'POST') {
+    const name = clean(body.name, 30);
+    if (!name) return fail('Enter a class name');
+    const pos = (await db.prepare('SELECT COALESCE(MAX(pos),0)+1 AS p FROM hp_classes').first()).p;
+    await db.prepare('INSERT OR IGNORE INTO hp_classes(name,pos) VALUES(?,?)').bind(name, pos).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'class' && parts[1] && method === 'DELETE') {
+    await db.prepare('DELETE FROM hp_classes WHERE name=?').bind(decodeURIComponent(parts[1])).run();
+    return json({ ok: true });
+  }
+
+  if (route === 'log' && method === 'GET') {
+    const cls = url.searchParams.get('cls') || '';
+    const q = cls ? db.prepare('SELECT * FROM hp_entries WHERE cls=? ORDER BY t DESC LIMIT 100').bind(cls)
+                  : db.prepare('SELECT * FROM hp_entries ORDER BY t DESC LIMIT 100');
+    return json({ entries: (await q.all()).results });
+  }
+
+  if (route === 'export' && method === 'GET') {
+    return json({ entries: (await db.prepare('SELECT * FROM hp_entries ORDER BY t').all()).results });
+  }
+
+  if (route === 'term' && method === 'POST') {
+    await db.prepare("INSERT OR REPLACE INTO hp_settings(k,v) VALUES('termStart',?)").bind(String(now)).run();
+    return json({ ok: true });
+  }
+
+  return fail('Not found', 404);
+}

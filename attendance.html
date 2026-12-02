@@ -1,1 +1,22 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>NBC Attendance</title><meta http-equiv="refresh" content="0;url=/house-points#register"><script>location.replace('/house-points#register')</script></head><body><a href="/house-points#register">Open the register</a></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NBC Attendance</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="/hub.css?v=2">
+<script>window.HUB_APP="att";new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="gem" viewBox="0 0 64 56"><path d="M14 2h36l14 16-32 36L0 18z" fill="currentColor"/><path d="M14 2l8 16h20l8-16z" fill="#fff" opacity=".4"/><path d="M0 18h64L32 54z" fill="#000" opacity=".14"/><path d="M22 18l10 36 10-36z" fill="#fff" opacity=".22"/></symbol></defs></svg>
+<header>
+  <div class="brand"><span id="logo"><svg viewBox="0 0 24 24" style="width:26px;height:26px" aria-hidden="true"><rect x="4" y="3.5" width="16" height="18" rx="3" fill="#1f4fd1"/><rect x="8" y="2" width="8" height="4" rx="1.5" fill="#a9c0ff"/><path d="M8 13l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>NBC Attendance</div>
+  <nav id="nav"></nav>
+  <div class="who" id="who"></div>
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<script src="/hub-app.js?v=2"></script>
+</body>
+</html>

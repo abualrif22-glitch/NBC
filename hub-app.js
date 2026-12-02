@@ -29,7 +29,7 @@ const D={pub:null,board:null,mine:[],admin:null,log:[],students:[],clsStudents:[
 let stCls='';try{stCls=localStorage.getItem('nbc-hp-stcls')||''}catch(e){}
 const coll=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 function byYear(list){const g=new Map();[...list].sort(coll.compare).forEach(c=>{const m=c.match(/^(.*?\d+)/);const k=m?m[1].trim():c;if(!g.has(k))g.set(k,[]);g.get(k).push(c)});return[...g]}
-const yrLabel=k=>k.replace(/^Year\s*/i,'Y');
+const yrLabel=k=>/^\d+$/.test(k)?'Y'+k:k.replace(/^Year\s*/i,'Y');
 let state='loading',errMsg='',lastIds=[],toastTimer=null,boardTimer=null;
 
 if(APP==='hp')document.getElementById('logo').innerHTML=H.map(h=>`<svg style="color:${h.c}"><use href="#gem"/></svg>`).join('');

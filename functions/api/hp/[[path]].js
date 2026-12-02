@@ -388,6 +388,10 @@ async function attendance(db, me, parts, method, url, body, now) {
     const cls = qp('cls'), date = okDate(qp('date')) ? qp('date') : L.date;
     const session = SESS.includes(qp('session')) ? qp('session') : info.session;
     if (date !== L.date && !isOffice) return fail('Only the office can open registers for other days', 403);
+    const sent = (await db.prepare('SELECT cls FROM hp_reg WHERE date=? AND session=?').bind(date, session).all()).results.map(r => r.cls);
+    const counts = {};
+    (await db.prepare('SELECT cls, COUNT(*) AS n FROM hp_students WHERE active=1 GROUP BY cls').all()).results.forEach(r => { counts[r.cls] = r.n; });
+    info.sent = sent; info.counts = counts;
     if (!cls) return json({ ...info, date, session, students: [], marks: {}, reg: null });
     const students = (await db.prepare('SELECT id,name,h FROM hp_students WHERE active=1 AND cls=?').bind(cls).all()).results.sort((a, b) => collator.compare(a.name, b.name));
     const marks = {};

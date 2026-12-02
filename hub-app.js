@@ -13,7 +13,9 @@ const ord=n=>n+(['','st','nd','rd'][n]||'th');
 let tok=null,me=null;
 try{tok=localStorage.getItem(TK);me=JSON.parse(localStorage.getItem(TK+'-me')||'null')}catch(e){}
 if(!tok)me=null;
-const REG={cls:'',date:'',session:'',marks:{}};
+const REG={cls:'',year:0,date:'',session:'',marks:{}};
+try{REG.cls=localStorage.getItem('nbc-att-cls')||''}catch(e){}
+const yOf=c=>{const m=String(c).match(/(\d+)/);return m?+m[1]:0};
 const ATR={preset:'term',from:'',to:'',cls:'',below:'',q:'',open:'',hist:null};
 let attDate='',meChecked=false;
 const ATT_ST={P:'Present',A:'Absent',L:'Late'};
@@ -229,6 +231,19 @@ function vImport(){
 
 function classPills(list,act,curv){const pill=c=>`<button class="pill ${c===curv?'on':''}" data-act="${act}" data-v="${esc(c)}">${esc(c)}</button>`,g=byYear(list),single=g.filter(x=>x[1].length===1).map(x=>x[1][0]);return g.filter(x=>x[1].length>1).map(([y,cs])=>`<div class="yr"><b>${esc(yrLabel(y))}</b>${cs.map(pill).join('')}</div>`).join('')+(single.length?`<div class="yr">${single.map(pill).join('')}</div>`:'')}
 
+function vClassPicker(){
+  const cl=D.pub.classes,A=D.att,sent=new Set(A.sent||[]),cnt=A.counts||{};
+  const years=[...new Set([1,2,3,4,5,6,...cl.map(yOf).filter(Boolean)])].sort((a,b)=>a-b);
+  const other=cl.some(c=>!yOf(c));
+  if(!REG.year&&REG.year!==-1)REG.year=yOf(REG.cls)||years.find(y=>cl.some(c=>yOf(c)===y))||1;
+  const inY=cl.filter(c=>REG.year===-1?!yOf(c):yOf(c)===REG.year).sort(coll.compare);
+  const parts=c=>{const x=c.replace(/^Year\s*/i,''),m=x.match(/^(\d+\s*[A-Za-zÇĞİÖŞÜçğıöşü]?)(?![A-Za-zçğıöşü])\s*[-–]?\s*(.*)$/);return m?[m[1].replace(/\s+/g,''),m[2]]:[c,'']};
+  const tName=t=>{if(!t)return'';const f=(D.pub.teachers||[]).find(x=>x.name.toLowerCase().endsWith(t.toLowerCase()));return f?f.name:t};
+  const yBtn=(y,label,n)=>`<button class="yb ${y===REG.year?'on':''}" data-act="regYear" data-v="${y}" ${n?'':'disabled'} aria-pressed="${y===REG.year}"><b>${label}</b><small>${n?n+' class'+(n>1?'es':''):'No classes'}</small></button>`;
+  return `<div class="step"><span>Year</span><div class="yrs">${years.map(y=>yBtn(y,'Year '+y,cl.filter(c=>yOf(c)===y).length)).join('')}${other?yBtn(-1,'Other',cl.filter(c=>!yOf(c)).length):''}</div></div>
+  <div class="step"><span>Class</span>${inY.length?`<div class="ccards">${inY.map(c=>{const[code,t]=parts(c),ok=sent.has(c);return`<button class="cc ${c===REG.cls?'on':''}" data-act="regCls" data-v="${esc(c)}" aria-pressed="${c===REG.cls}"><span class="code">${esc(code)}</span>${t?`<span class="t">${esc(tName(t))}</span>`:''}<span class="meta">${cnt[c]||0} pupils <i class="tag ${ok?'ok':''}">${ok?'✓ Sent':'Not sent'}</i></span></button>`}).join('')}</div>`:'<p class="hint" style="margin:0">No classes in this year yet.</p>'}</div>`;
+}
+
 function vRegister(){
   const A=D.att,dl=A.deadlines,off=isOff(),ses=REG.session;
   const sesPill=(k,l)=>`<button class="pill ${ses===k?'on':''}" data-act="regSes" data-v="${k}">${l} <span class="hint" style="margin:0 0 0 4px;color:inherit;opacity:.75">by ${dl[k]}</span></button>`;
@@ -246,7 +261,7 @@ function vRegister(){
   return `<h2>${ses==='am'?'Morning':'Afternoon'} register</h2>
   <p class="demo">${dLabel(A.date)}${A.date!==A.today?' <span class="tag warn">not today</span>':''}</p>
   <div class="card"><div class="step"><span>Session</span><div class="pills">${sesPill('am','Morning')}${sesPill('pm','Afternoon')}${off?`<input type="date" id="regDate" value="${esc(A.date)}" max="${esc(A.today)}" aria-label="Date">`:''}</div></div>
-  <div class="step"><span>Class</span>${classPills(D.pub.classes,'regCls',REG.cls)}</div>${body}</div>`;
+  ${vClassPicker()}${body}</div>`;
 }
 
 function vAttendance(){
@@ -412,7 +427,8 @@ document.addEventListener('click',async ev=>{
     D.mine=D.mine.filter(e=>!ids.includes(e.id));D.log=D.log.filter(e=>!ids.includes(e.id));
   }
   else if(a==='rp'){RP.period=v;return load()}
-  else if(a==='regCls'){REG.cls=v;state='loading';return load()}
+  else if(a==='regCls'){REG.cls=v;REG.year=yOf(v)||-1;try{localStorage.setItem('nbc-att-cls',v)}catch(e){}return load()}
+  else if(a==='regYear'){REG.year=+v;if(REG.cls&&(yOf(REG.cls)||-1)!==REG.year)REG.cls='';return load()}
   else if(a==='regSes'){REG.session=v;return load()}
   else if(a==='mk'){const[id,k]=v.split(':');REG.marks[id]=k}
   else if(a==='cyc'){REG.marks[v]={P:'A',A:'L',L:'P'}[REG.marks[v]||'P']}
@@ -424,7 +440,7 @@ document.addEventListener('click',async ev=>{
     ui.busy=false;return load();
   }
   else if(a==='delRegYes'){ui.confirm='';await run(()=>api(`att/register?date=${REG.date}&session=${REG.session}&cls=${encodeURIComponent(REG.cls)}`,{method:'DELETE'}),'Register deleted');return load()}
-  else if(a==='openReg'){const[c,ss]=v.split('|');REG.cls=c;REG.session=ss;REG.date=D.attBoard.date;location.hash='register';return}
+  else if(a==='openReg'){const[c,ss]=v.split('|');REG.cls=c;REG.year=yOf(c)||-1;REG.session=ss;REG.date=D.attBoard.date;location.hash='register';return}
   else if(a==='attToday'){attDate='';return load()}
   else if(a==='arrived'){const[id,ss]=v.split('|');await run(()=>api('att/mark',{method:'PATCH',body:{date:D.attBoard.date,session:ss,student_id:id,status:'L'}}),'Changed to Late');return load()}
   else if(a==='atrP'){ATR.preset=v;return load()}

@@ -35,7 +35,12 @@ async function init(db) {
     db.prepare('CREATE TABLE IF NOT EXISTS hp_settings(k TEXT PRIMARY KEY, v TEXT)'),
     db.prepare("CREATE TABLE IF NOT EXISTS hp_students(id TEXT PRIMARY KEY, name TEXT NOT NULL, cls TEXT NOT NULL, h TEXT DEFAULT '', active INTEGER DEFAULT 1)"),
     db.prepare('CREATE INDEX IF NOT EXISTS hp_students_cls ON hp_students(cls)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_att(date TEXT NOT NULL, session TEXT NOT NULL, student_id TEXT NOT NULL, student_name TEXT, cls TEXT, status TEXT NOT NULL, by_id TEXT, by_name TEXT, t INTEGER, PRIMARY KEY(date, session, student_id))'),
+    db.prepare('CREATE INDEX IF NOT EXISTS hp_att_st ON hp_att(student_id, date)'),
+    db.prepare('CREATE TABLE IF NOT EXISTS hp_reg(date TEXT NOT NULL, session TEXT NOT NULL, cls TEXT NOT NULL, by_id TEXT, by_name TEXT, first_t INTEGER, t INTEGER, PRIMARY KEY(date, session, cls))'),
   ]);
+  const tcols = (await db.prepare('PRAGMA table_info(hp_teachers)').all()).results.map(c => c.name);
+  if (!tcols.includes('office')) await db.prepare('ALTER TABLE hp_teachers ADD COLUMN office INTEGER DEFAULT 0').run().catch(() => {});
   const cols = (await db.prepare('PRAGMA table_info(hp_entries)').all()).results.map(c => c.name);
   if (!cols.includes('student_id')) {
     await db.batch([
@@ -64,7 +69,7 @@ async function whoIs(db, req) {
   const [id, exp, sig] = m[1].split('.');
   if (!id || !exp || !sig || +exp < Date.now()) return null;
   if (sig !== await hmac(SECRET, `${id}.${exp}`)) return null;
-  return db.prepare('SELECT id,name,admin FROM hp_teachers WHERE id=? AND active=1').bind(id).first();
+  return db.prepare('SELECT id,name,admin,office FROM hp_teachers WHERE id=? AND active=1').bind(id).first();
 }
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -124,14 +129,14 @@ export async function onRequest({ request, env, params }) {
     await db.prepare('UPDATE hp_teachers SET fails=0, locked_until=0 WHERE id=?').bind(t.id).run();
     const exp = now + TOKEN_DAYS * 864e5;
     const token = `${t.id}.${exp}.${await hmac(SECRET, `${t.id}.${exp}`)}`;
-    return json({ token, me: { id: t.id, name: t.name, admin: !!t.admin } });
+    return json({ token, me: { id: t.id, name: t.name, admin: !!t.admin, office: !!t.office } });
   }
 
   // ---------- signed-in teachers ----------
   const me = await whoIs(db, request);
   if (!me) return fail('Please sign in again', 401);
 
-  if (route === 'me' && method === 'GET') return json({ me: { id: me.id, name: me.name, admin: !!me.admin } });
+  if (route === 'me' && method === 'GET') return json({ me: { id: me.id, name: me.name, admin: !!me.admin, office: !!me.office } });
 
   if (route === 'give' && method === 'POST') {
     const cls = clean(body.cls, 30), p = +body.p, r = clean(body.r, 40);
@@ -175,6 +180,8 @@ export async function onRequest({ request, env, params }) {
     const students = (await q.all()).results.sort((a, b) => collator.compare(a.cls, b.cls) || collator.compare(a.name, b.name));
     return json({ students });
   }
+
+  if (route === 'att') return attendance(db, me, parts, method, url, body, now);
 
   // ---------- admins ----------
   if (!me.admin) return fail('Admins only', 403);
@@ -232,7 +239,7 @@ export async function onRequest({ request, env, params }) {
       let pin = String(t.pin || '');
       if (!/^\d{4}$/.test(pin)) { do pin = String(Math.floor(Math.random() * 10000)).padStart(4, '0'); while (pin === '0000'); madePins.push({ name, pin }); }
       const id = uid();
-      stmts.push(db.prepare('INSERT INTO hp_teachers(id,name,pin_hash,admin) VALUES(?,?,?,?)').bind(id, name, await pinHash(id, pin), t.admin ? 1 : 0));
+      stmts.push(db.prepare('INSERT INTO hp_teachers(id,name,pin_hash,admin,office) VALUES(?,?,?,?,?)').bind(id, name, await pinHash(id, pin), t.admin ? 1 : 0, !t.admin && t.office ? 1 : 0));
       tAdded++;
     }
 
@@ -285,8 +292,8 @@ export async function onRequest({ request, env, params }) {
   }
 
   if (route === 'admin' && method === 'GET') {
-    const rows = (await db.prepare('SELECT id,name,admin,pin_hash FROM hp_teachers WHERE active=1 ORDER BY name').all()).results;
-    const teachers = await Promise.all(rows.map(async t => ({ id: t.id, name: t.name, admin: !!t.admin, defaultPin: t.pin_hash === await pinHash(t.id, '0000') })));
+    const rows = (await db.prepare('SELECT id,name,admin,office,pin_hash FROM hp_teachers WHERE active=1 ORDER BY name').all()).results;
+    const teachers = await Promise.all(rows.map(async t => ({ id: t.id, name: t.name, admin: !!t.admin, office: !!t.office, defaultPin: t.pin_hash === await pinHash(t.id, '0000') })));
     return json({ teachers, classes: await classes(db), termStart: await termStart(db) });
   }
 
@@ -300,9 +307,11 @@ export async function onRequest({ request, env, params }) {
 
   if (route === 'teacher' && parts[1] && method === 'PATCH') {
     const id = parts[1];
-    if ('admin' in body) {
+    if ('admin' in body || 'role' in body) {
       if (id === me.id) return fail('You cannot change your own role');
-      await db.prepare('UPDATE hp_teachers SET admin=? WHERE id=?').bind(body.admin ? 1 : 0, id).run();
+      const role = 'role' in body ? String(body.role) : (body.admin ? 'admin' : 'teacher');
+      if (!['teacher', 'office', 'admin'].includes(role)) return fail('Unknown role');
+      await db.prepare('UPDATE hp_teachers SET admin=?, office=? WHERE id=?').bind(role === 'admin' ? 1 : 0, role === 'office' ? 1 : 0, id).run();
     }
     if ('pin' in body) {
       if (!/^\d{4}$/.test(String(body.pin))) return fail('PIN must be 4 digits');
@@ -345,6 +354,121 @@ export async function onRequest({ request, env, params }) {
   if (route === 'term' && method === 'POST') {
     await db.prepare("INSERT OR REPLACE INTO hp_settings(k,v) VALUES('termStart',?)").bind(String(now)).run();
     return json({ ok: true });
+  }
+
+  return fail('Not found', 404);
+}
+
+// ---------------- Attendance ----------------
+const TZ = 'Asia/Famagusta';
+const SESS = ['am', 'pm'];
+const STATUSES = ['P', 'A', 'L'];
+const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+function localParts(ms = Date.now()) {
+  let f;
+  try { f = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+  catch (e) { f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Nicosia', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+async function attDeadlines(db) {
+  return { am: (await setting(db, 'att_am')) || '09:00', pm: (await setting(db, 'att_pm')) || '13:00' };
+}
+async function runBatches(db, stmts) { for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90)); }
+
+async function attendance(db, me, parts, method, url, body, now) {
+  const sub = parts[1] || '';
+  const isOffice = !!(me.admin || me.office);
+  const L = localParts(now), dl = await attDeadlines(db);
+  const info = { today: L.date, now: L.time, session: L.time < '12:00' ? 'am' : 'pm', deadlines: dl };
+  const qp = k => url.searchParams.get(k) || '';
+  const regLate = (reg, date, session) => { const f = localParts(reg.first_t); return f.date > date || (f.date === date && f.time > dl[session]); };
+
+  if (sub === 'register' && method === 'GET') {
+    const cls = qp('cls'), date = okDate(qp('date')) ? qp('date') : L.date;
+    const session = SESS.includes(qp('session')) ? qp('session') : info.session;
+    if (date !== L.date && !isOffice) return fail('Only the office can open registers for other days', 403);
+    if (!cls) return json({ ...info, date, session, students: [], marks: {}, reg: null });
+    const students = (await db.prepare('SELECT id,name,h FROM hp_students WHERE active=1 AND cls=?').bind(cls).all()).results.sort((a, b) => collator.compare(a.name, b.name));
+    const marks = {};
+    (await db.prepare('SELECT student_id,status FROM hp_att WHERE date=? AND session=? AND cls=?').bind(date, session, cls).all()).results.forEach(r => { marks[r.student_id] = r.status; });
+    const reg = await db.prepare('SELECT by_name,first_t,t FROM hp_reg WHERE date=? AND session=? AND cls=?').bind(date, session, cls).first();
+    return json({ ...info, date, session, cls, students, marks,
+      reg: reg && { by: reg.by_name, first: localParts(reg.first_t).time, last: localParts(reg.t).time, late: regLate(reg, date, session) } });
+  }
+
+  if (sub === 'register' && method === 'POST') {
+    const cls = clean(body.cls, 30), session = String(body.session), date = okDate(body.date) ? body.date : L.date;
+    if (!SESS.includes(session)) return fail('Choose morning or afternoon');
+    if (date !== L.date && !isOffice) return fail('Only the office can change registers for other days', 403);
+    if (date > L.date) return fail("You can't take a register for a future day");
+    if (!(await classes(db)).includes(cls)) return fail('Unknown class');
+    const students = (await db.prepare('SELECT id,name FROM hp_students WHERE active=1 AND cls=?').bind(cls).all()).results;
+    if (!students.length) return fail('This class has no students yet');
+    const marks = body.marks || {};
+    const stmts = students.map(x => db.prepare('INSERT OR REPLACE INTO hp_att(date,session,student_id,student_name,cls,status,by_id,by_name,t) VALUES(?,?,?,?,?,?,?,?,?)')
+      .bind(date, session, x.id, x.name, cls, STATUSES.includes(marks[x.id]) ? marks[x.id] : 'P', me.id, me.name, now));
+    stmts.push(db.prepare('INSERT INTO hp_reg(date,session,cls,by_id,by_name,first_t,t) VALUES(?,?,?,?,?,?,?) ON CONFLICT(date,session,cls) DO UPDATE SET by_id=excluded.by_id, by_name=excluded.by_name, t=excluded.t')
+      .bind(date, session, cls, me.id, me.name, now, now));
+    await runBatches(db, stmts);
+    return json({ ok: true, late: date === L.date && L.time > dl[session], count: students.length });
+  }
+
+  if (!isOffice) return fail('Office staff only', 403);
+
+  if (sub === 'board' && method === 'GET') {
+    const date = okDate(qp('date')) ? qp('date') : L.date;
+    const cnt = {};
+    (await db.prepare('SELECT cls, COUNT(*) AS n FROM hp_students WHERE active=1 GROUP BY cls').all()).results.forEach(r => { cnt[r.cls] = r.n; });
+    const regs = (await db.prepare('SELECT * FROM hp_reg WHERE date=?').bind(date).all()).results;
+    const tally = {};
+    (await db.prepare('SELECT cls, session, status, COUNT(*) AS n FROM hp_att WHERE date=? GROUP BY cls, session, status').bind(date).all()).results
+      .forEach(r => { const k = r.cls + '|' + r.session; (tally[k] = tally[k] || { P: 0, A: 0, L: 0 })[r.status] = r.n; });
+    const list = (await classes(db)).filter(c => cnt[c] || regs.some(r => r.cls === c)).map(c => {
+      const row = { cls: c, students: cnt[c] || 0 };
+      for (const ss of SESS) {
+        const r = regs.find(x => x.cls === c && x.session === ss);
+        row[ss] = r ? { by: r.by_name, first: localParts(r.first_t).time, late: regLate(r, date, ss), ...(tally[c + '|' + ss] || { P: 0, A: 0, L: 0 }) } : null;
+      }
+      return row;
+    });
+    const absent = (await db.prepare("SELECT student_id, student_name, cls, session, status FROM hp_att WHERE date=? AND status<>'P'").bind(date).all()).results;
+    return json({ ...info, date, classes: list, absent });
+  }
+
+  if (sub === 'mark' && method === 'PATCH') {
+    const { date, session, student_id: sid, status } = body;
+    if (!okDate(date) || !SESS.includes(session) || !STATUSES.includes(status)) return fail('Bad request');
+    const r = await db.prepare('UPDATE hp_att SET status=?, by_id=?, by_name=?, t=? WHERE date=? AND session=? AND student_id=?').bind(status, me.id, me.name, now, date, session, String(sid)).run();
+    if (!r.meta.changes) return fail('That register has not been taken yet');
+    return json({ ok: true });
+  }
+
+  if (sub === 'settings' && method === 'POST') {
+    if (!me.admin) return fail('Admins only', 403);
+    const ok = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v));
+    if (!ok(body.am) || !ok(body.pm)) return fail('Use times like 09:00');
+    await db.batch([
+      db.prepare("INSERT OR REPLACE INTO hp_settings(k,v) VALUES('att_am',?)").bind(body.am),
+      db.prepare("INSERT OR REPLACE INTO hp_settings(k,v) VALUES('att_pm',?)").bind(body.pm),
+    ]);
+    return json({ ok: true });
+  }
+
+  if (sub === 'report' && method === 'GET') {
+    const from = qp('from') === 'term' ? localParts(await termStart(db)).date : okDate(qp('from')) ? qp('from') : '2000-01-01', to = okDate(qp('to')) ? qp('to') : L.date;
+    const sts = (await db.prepare('SELECT id,name,cls,h FROM hp_students WHERE active=1').all()).results;
+    const agg = (await db.prepare("SELECT student_id AS id, MAX(student_name) AS name, MAX(cls) AS cls, SUM(status='P') AS p, SUM(status='A') AS a, SUM(status='L') AS l FROM hp_att WHERE date BETWEEN ? AND ? GROUP BY student_id").bind(from, to).all()).results;
+    const map = new Map(sts.map(x => [x.id, { ...x, p: 0, a: 0, l: 0, active: true }]));
+    agg.forEach(r => { const row = map.get(r.id) || { id: r.id, name: r.name, cls: r.cls, h: '', active: false }; map.set(r.id, Object.assign(row, { p: r.p, a: r.a, l: r.l })); });
+    const days = (await db.prepare('SELECT COUNT(DISTINCT date) AS n FROM hp_reg WHERE date BETWEEN ? AND ?').bind(from, to).first()).n;
+    return json({ ...info, from, to, days, students: [...map.values()], classes: await classes(db), termStart: await termStart(db) });
+  }
+
+  if (sub === 'student' && parts[2] && method === 'GET') {
+    const from = okDate(qp('from')) ? qp('from') : '2000-01-01', to = okDate(qp('to')) ? qp('to') : L.date;
+    const rows = (await db.prepare("SELECT date, session, status, by_name FROM hp_att WHERE student_id=? AND date BETWEEN ? AND ? AND status<>'P' ORDER BY date DESC, session").bind(parts[2], from, to).all()).results;
+    return json({ rows });
   }
 
   return fail('Not found', 404);

@@ -436,6 +436,22 @@ async function attendance(db, me, parts, method, url, body, now) {
     return json({ ...info, date, classes: list, absent });
   }
 
+  if (sub === 'register' && method === 'DELETE') {
+    if (!me.admin) return fail('Admins only', 403);
+    const date = qp('date'), session = qp('session'), cls = qp('cls');
+    if (!okDate(date) || !SESS.includes(session) || !cls) return fail('Bad request');
+    await db.batch([
+      db.prepare('DELETE FROM hp_att WHERE date=? AND session=? AND cls=?').bind(date, session, cls),
+      db.prepare('DELETE FROM hp_reg WHERE date=? AND session=? AND cls=?').bind(date, session, cls),
+    ]);
+    return json({ ok: true });
+  }
+
+  if (sub === 'regs' && method === 'GET') {
+    if (!me.admin) return fail('Admins only', 403);
+    return json({ regs: (await db.prepare('SELECT date, session, cls, by_name FROM hp_reg ORDER BY date DESC').all()).results });
+  }
+
   if (sub === 'mark' && method === 'PATCH') {
     const { date, session, student_id: sid, status } = body;
     if (!okDate(date) || !SESS.includes(session) || !STATUSES.includes(status)) return fail('Bad request');

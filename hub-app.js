@@ -241,7 +241,7 @@ function vRegister(){
     const ban=A.reg?`<div class="banner ${A.reg.late?'bad':'ok'}">✓ Sent by ${esc(A.reg.by)} at ${A.reg.first}${A.reg.late?' (after the '+dl[ses]+' deadline)':''}${A.reg.last!==A.reg.first?`, last changed ${A.reg.last}`:''}. You can change it and send it again.</div>`
       :`<div class="banner ${pastDl?'bad':''}">${pastDl?`Not sent yet, and it was due at ${dl[ses]}.`:`Not sent yet. Due by ${dl[ses]}.`} Everyone starts as Present: tap only the children who are absent or late.</div>`;
     body=`${ban}<div>${st.map(x=>{const v=m(x);return`<div class="regrow ${v}"><span class="nm" data-act="cyc" data-v="${esc(x.id)}">${esc(x.name)}</span><div class="seg" role="group" aria-label="${esc(x.name)}">${['P','A','L'].map(k=>`<button class="${k} ${v===k?'on':''}" data-act="mk" data-v="${esc(x.id)}:${k}" aria-pressed="${v===k}">${ATT_ST[k]}</button>`).join('')}</div></div>`}).join('')}</div>
-    <div class="row" style="margin-top:18px"><button class="btn pri big" data-act="regSend">${A.reg?'Send changes':'Send register'} · ${c.P} present, ${c.A} absent, ${c.L} late</button>${c.A+c.L?'<button class="btn" data-act="regAllP">Everyone present</button>':''}</div>`;
+    <div class="row" style="margin-top:18px"><button class="btn pri big" data-act="regSend">${A.reg?'Send changes':'Send register'} · ${c.P} present, ${c.A} absent, ${c.L} late</button>${c.A+c.L?'<button class="btn" data-act="regAllP">Everyone present</button>':''}${A.reg&&me.admin?(ui.confirm==='delReg'?`<span class="row" style="margin:0"><b>Delete this register?</b><button class="btn badf" data-act="delRegYes">Yes, delete</button><button class="btn" data-act="cancel">Cancel</button></span>`:'<button class="btn bad" data-act="ask" data-v="delReg">Delete this register</button>'):''}</div>`;
   }
   return `<h2>${ses==='am'?'Morning':'Afternoon'} register</h2>
   <p class="demo">${dLabel(A.date)}${A.date!==A.today?' <span class="tag warn">not today</span>':''}</p>
@@ -423,6 +423,7 @@ document.addEventListener('click',async ev=>{
     catch(e){if(e.relog){ui.busy=false;return load()}toast(e.message)}
     ui.busy=false;return load();
   }
+  else if(a==='delRegYes'){ui.confirm='';await run(()=>api(`att/register?date=${REG.date}&session=${REG.session}&cls=${encodeURIComponent(REG.cls)}`,{method:'DELETE'}),'Register deleted');return load()}
   else if(a==='openReg'){const[c,ss]=v.split('|');REG.cls=c;REG.session=ss;REG.date=D.attBoard.date;location.hash='register';return}
   else if(a==='attToday'){attDate='';return load()}
   else if(a==='arrived'){const[id,ss]=v.split('|');await run(()=>api('att/mark',{method:'PATCH',body:{date:D.attBoard.date,session:ss,student_id:id,status:'L'}}),'Changed to Late');return load()}

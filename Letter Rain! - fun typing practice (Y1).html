@@ -25,10 +25,32 @@
     flex-wrap:wrap; gap:8px; font-size:clamp(12px,2vw,15px); }
   .hud span.big{ color:var(--red); font-size:1.2em; }
   .stage{ background:#FDF3E7; border-radius:22px; padding:20px; border:3px dashed #F3C98B; position:relative; }
-  .sky{ position:relative; height:230px; background:linear-gradient(180deg, #BBDEFB 0%, #E3F2FD 100%);
-    border-radius:18px; overflow:hidden; border:3px solid #90CAF9; margin-bottom:14px; }
-  .sky::after{ content:'☁️'; position:absolute; top:8px; left:14px; font-size:26px; opacity:0.8; }
-  .sky::before{ content:'☁️'; position:absolute; top:20px; right:30px; font-size:20px; opacity:0.6; }
+  .sky{ position:relative; height:270px; background:linear-gradient(180deg, #4A2C6B 0%, #B5485D 55%, #F08A4B 100%);
+    border-radius:18px; overflow:hidden; border:3px solid #7A2E1E; margin-bottom:14px; }
+  .sky::after{ content:'🌋'; position:absolute; bottom:44px; left:12px; font-size:44px; opacity:0.9; }
+  .sky::before{ content:'🌋'; position:absolute; bottom:44px; right:16px; font-size:32px; opacity:0.7; }
+  /* ---- Lava floor ---- */
+  .lava{ position:absolute; left:0; right:0; bottom:0; height:42px; z-index:2; pointer-events:none;
+    background:linear-gradient(180deg, #FFB300 0%, #FF6D00 35%, #D84315 75%, #8E1B0B 100%);
+    box-shadow:0 -6px 22px 6px rgba(255,120,0,0.65); animation:lavaGlow 1.6s ease-in-out infinite; }
+  .lava::before{ content:''; position:absolute; left:-40px; right:-40px; top:-12px; height:24px;
+    background:radial-gradient(circle at 20px 14px, #FFB300 12px, transparent 13px) 0 0/40px 24px repeat-x;
+    animation:lavaWave 2.2s linear infinite; }
+  .lava .bubble{ position:absolute; bottom:6px; width:12px; height:12px; border-radius:50%;
+    background:#FFD54F; box-shadow:0 0 8px #FFAB00; animation:bubbleUp 1.8s ease-in infinite; opacity:0; }
+  .lava.splash{ animation:lavaSplash .5s ease; }
+  @keyframes lavaGlow{ 0%,100%{ filter:brightness(1); } 50%{ filter:brightness(1.18); } }
+  @keyframes lavaWave{ from{ transform:translateX(0); } to{ transform:translateX(40px); } }
+  @keyframes bubbleUp{ 0%{ transform:translateY(0) scale(.5); opacity:0; } 20%{ opacity:1; }
+    80%{ transform:translateY(-22px) scale(1.1); opacity:1; } 100%{ transform:translateY(-26px) scale(1.6); opacity:0; } }
+  @keyframes lavaSplash{ 0%{ filter:brightness(1.8); height:58px; } 100%{ filter:brightness(1); height:42px; } }
+  .falling-letter{ z-index:1; }
+  .falling-letter.sizzle{ animation:sizzle .7s ease-in forwards; }
+  @keyframes sizzle{ 0%{ transform:translateY(0); filter:none; }
+    30%{ transform:translateY(8px) rotate(-8deg); filter:sepia(1) saturate(4) hue-rotate(-20deg); }
+    100%{ transform:translateY(46px) rotate(12deg) scale(.6); opacity:0; filter:sepia(1) saturate(6) brightness(.5); } }
+  .steam{ position:absolute; z-index:3; font-size:26px; pointer-events:none; animation:steamUp .9s ease-out forwards; }
+  @keyframes steamUp{ from{ transform:translateY(0) scale(.6); opacity:1; } to{ transform:translateY(-55px) scale(1.4); opacity:0; } }
   .falling-letter{ position:absolute; width:50px; height:50px; border-radius:14px; background:var(--primary);
     color:white; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:bold;
     box-shadow:0 6px 14px rgba(0,0,0,0.25); }
@@ -110,7 +132,7 @@
 <div class="wrap" id="wrap">
   <div class="top-bar"><a href="index.html" class="hub-top-btn">🏠 Back to Hub</a></div>
   <h1>⌨️ Letter Rain!</h1>
-  <p class="sub" id="subline">Tap the matching letter on the keyboard before it lands!</p>
+  <p class="sub" id="subline">Tap the matching letter before it falls in the lava! 🌋</p>
   <div class="hud">
     <div>Player: <span class="big" id="playerName">—</span></div>
     <div>Level <span class="big" id="levelNum">1</span>/<span id="levelTotal">5</span> (<span id="levelProgress">0</span>/<span id="levelTarget">12</span>)</div>
@@ -119,10 +141,10 @@
     <div>High Score: <span class="big" id="highScoreDisplay">0</span> 🏆</div>
   </div>
   <div class="stage" id="stage">
-    <div class="sky" id="sky"></div>
+    <div class="sky" id="sky"><div class="lava" id="lava"><span class="bubble" style="left:8%;animation-delay:0s"></span><span class="bubble" style="left:27%;animation-delay:.7s"></span><span class="bubble" style="left:46%;animation-delay:1.3s"></span><span class="bubble" style="left:63%;animation-delay:.4s"></span><span class="bubble" style="left:82%;animation-delay:1s"></span></div></div>
     <div class="keyboard" id="keyboard"></div>
   </div>
-  <p class="msg" id="msg">Tap the matching letter before it lands!</p>
+  <p class="msg" id="msg">Save the letters from the lava! 🔥</p>
   <div class="controls">
     <button class="ctrl secondary" id="resetLevelBtn">⟲ Restart Level</button>
   </div>
@@ -196,7 +218,7 @@ function startLevel(idx){
   document.getElementById('levelTarget').textContent = cfg.target;
   document.getElementById('levelProgress').textContent = '0';
   msg.className = 'msg';
-  msg.textContent = 'Tap the matching letter before it lands!';
+  msg.textContent = 'Save the letters from the lava! 🔥';
   clearSky();
   lastSpawnTime = 0;
   if(spawnTimerId) clearInterval(spawnTimerId);
@@ -244,7 +266,7 @@ function spawnLetter(cfg){
     requestAnimationFrame(()=>{
       if(!el.isConnected) return;
       el.style.transition = `top ${cfg.duration}ms linear`;
-      const bottom = Math.max(0, skyRect.height - size);
+      const bottom = Math.max(0, skyRect.height - size - 22); // land in the lava
       el.style.top = bottom+'px';
     });
   });
@@ -268,10 +290,20 @@ function onLetterMissed(record){
   totalMisses++;
   streak = 0;
   points = Math.max(0, points - 5);
-  record.el.style.background = '#E57373'; record.el.classList.add('miss');
-  setTimeout(()=>record.el.remove(), 260);
+  record.el.classList.add('sizzle');
+  setTimeout(()=>record.el.remove(), 700);
+  const lava = document.getElementById('lava');
+  if(lava){ lava.classList.remove('splash'); void lava.offsetWidth; lava.classList.add('splash'); }
+  const sky = document.getElementById('sky');
+  if(sky){
+    const puff = document.createElement('div');
+    puff.className = 'steam'; puff.textContent = '💨';
+    puff.style.left = (parseFloat(record.el.style.left)||0) + 10 + 'px';
+    puff.style.top = (sky.clientHeight - 80) + 'px';
+    sky.appendChild(puff); setTimeout(()=>puff.remove(), 900);
+  }
   msg.className = 'msg oops';
-  msg.textContent = "That one got away — try to catch the next one!";
+  msg.textContent = "Oh no! It fell in the lava! 🌋 Catch the next one!";
   updateHUD();
 }
 

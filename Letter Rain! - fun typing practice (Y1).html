@@ -113,7 +113,7 @@
   <p class="sub" id="subline">Tap the matching letter on the keyboard before it lands!</p>
   <div class="hud">
     <div>Player: <span class="big" id="playerName">—</span></div>
-    <div>Level <span class="big" id="levelNum">1</span>/<span id="levelTotal">5</span> (<span id="levelProgress">0</span>/<span id="levelTarget">6</span>)</div>
+    <div>Level <span class="big" id="levelNum">1</span>/<span id="levelTotal">5</span> (<span id="levelProgress">0</span>/<span id="levelTarget">12</span>)</div>
     <div>Score: <span class="big" id="scoreCount">0</span> ⭐</div>
     <div>Streak: <span class="big" id="streakCount">0</span> 🔥</div>
     <div>High Score: <span class="big" id="highScoreDisplay">0</span> 🏆</div>
@@ -131,11 +131,11 @@
 <script>
 // Year 1: slow falls, tiny starter letter set that grows, keys glow to guide first-time typers.
 const LEVELS = [
-  { pool:"ASDFJKL",              duration:10000, spawnGap:1400, maxConcurrent:1, target:6,  guide:true  },
-  { pool:"ASDFGHJKL",            duration:8800,  spawnGap:1300, maxConcurrent:1, target:7,  guide:true  },
-  { pool:"QWERTYUIOPASDFGHJKL",  duration:7600,  spawnGap:1200, maxConcurrent:1, target:8,  guide:true  },
-  { pool:"QWERTYUIOPASDFGHJKLZXCVBNM", duration:8400, spawnGap:1700, maxConcurrent:1, target:8,  guide:false },
-  { pool:"QWERTYUIOPASDFGHJKLZXCVBNM", duration:7400, spawnGap:1500, maxConcurrent:2, target:10, guide:false },
+  { pool:"ASDFJKL",              duration:10000, spawnGap:1400, maxConcurrent:1, target:12, guide:true  },
+  { pool:"ASDFGHJKL",            duration:8800,  spawnGap:1300, maxConcurrent:1, target:13, guide:true  },
+  { pool:"QWERTYUIOPASDFGHJKL",  duration:7600,  spawnGap:1200, maxConcurrent:1, target:14, guide:true  },
+  { pool:"QWERTYUIOPASDFGHJKLZXCVBNM", duration:8400, spawnGap:1700, maxConcurrent:1, target:14, guide:false },
+  { pool:"QWERTYUIOPASDFGHJKLZXCVBNM", duration:7400, spawnGap:1500, maxConcurrent:2, target:16, guide:false },
 ];
 const STORAGE_KEY = "letterRainY1Results";
 const GAME_LABEL = "Letter Rain! (Y1)";
@@ -203,7 +203,7 @@ function startLevel(idx){
   spawnTimerId = setInterval(tick, 250);
 
   if(levelTimerId) clearTimeout(levelTimerId);
-  const levelTimeLimit = Math.min(120000, Math.max(20000, Math.round(cfg.target * cfg.duration * 1.2)));
+  const levelTimeLimit = Math.min(180000, Math.max(20000, Math.round(cfg.target * cfg.duration * 1.2)));
   levelTimerId = setTimeout(forceLevelEnd, levelTimeLimit);
 }
 
